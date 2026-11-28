@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evolve: evolutionary structure design</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="src/ui/style.css">
+</head>
+<body>
+<header><h1>Evolve</h1><p>Breed structures, then throw real-world conditions at them.</p></header>
+<main>
+  <aside>
+    <label>Challenge <select id="challenge"></select></label>
+    <p id="brief" class="hint"></p>
+    <label>Incident preset <select id="preset"></select></label>
+    <p id="note" class="hint"></p>
+    <div id="sliders"></div>
+  </aside>
+  <section>
+    <nav>
+      <button id="modeEvolve" class="tab on">Evolution</button>
+      <button id="modeBuild" class="tab">Build your own</button>
+    </nav>
+    <div id="evolveBar" class="bar">
+      <button id="start" class="primary">Start evolving</button>
+      <button id="pause" disabled>Pause</button>
+      <label class="inline">Seed <input id="seed" type="number" value="1" min="1"></label>
+      <span id="gen"></span>
+    </div>
+    <div id="buildBar" class="bar" hidden>
+      <label class="inline">Tool <select id="tool">
+        <option value="joint">Add joint</option><option value="member">Connect / disconnect</option><option value="erase">Erase</option>
+      </select></label>
+      <label class="inline">Tube size <select id="size"></select></label>
+      <button id="clear">Clear</button>
+    </div>
+    <canvas id="view" width="960" height="600"></canvas>
+    <p class="legend"><i style="background:#1d4ed8"></i>tension <i style="background:#dc2626"></i>compression
+      <i style="background:#f59e0b"></i>over the limit (dashed). Deeper colour means closer to the limit.</p>
+    <button id="replay">Replay under these conditions</button>
+    <p id="warn" class="warn"></p>
+    <div id="result"></div>
+    <h2>Lightest passing design by generation</h2>
+    <canvas id="chart" width="960" height="180"></canvas>
+    <details><summary>What this simulation leaves out</summary>
+      <ul>
+        <li>2D only. Wind and water push sideways within the picture.</li>
+        <li>Pin joints, small deflections and elastic steel. Supports never break, so a bridge deck being washed off is not modelled.</li>
+        <li>Wind and flow are steady pushes. Waves, debris, scour and gusts are not modelled.</li>
+        <li>Shaking is horizontal, synthetic motion, not a real recording.</li>
+        <li>Every design must also pass on a calm day. This is a learning toy, not an engineering design tool.</li>
+      </ul>
+      <p>The presets are inspired by real disasters in which many people lost their lives. They are simplified and do not recreate those events.</p>
+    </details>
+  </section>
+</main>
+<script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
