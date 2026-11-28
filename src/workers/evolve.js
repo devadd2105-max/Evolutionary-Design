@@ -5,7 +5,7 @@ let evo = null, running = false, run = 0;
 function tick(id) {
   if (!running || id !== run) return;
   const best = evo.step();
-  postMessage({ run: id, generation: evo.generation, design: best.design,
+  postMessage({ run: id, generation: evo.generation, lineage: evo.lineage, design: best.design,
     passes: !!best.res.passes, mass: best.res.mass ?? null });
   setTimeout(() => tick(id));
 }

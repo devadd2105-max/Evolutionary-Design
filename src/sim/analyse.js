@@ -1,7 +1,13 @@
 import { prepare, cholesky, backSolve, axialForces, shake, eulerLoad, STEEL } from './truss.js';
-import { groundMotion } from './conditions.js';
+import { groundMotion, CALM } from './conditions.js';
 
 export const SAFETY = 1.5;
+// Rankine-Gordon column strength: blends squashing (short struts) with Euler buckling (slender ones).
+export function capacity(section, L) {
+  return 1 / (1 / (STEEL.fy * section.A) + 1 / eulerLoad(STEEL.E, section.I, L));
+}
+export const analyseCalm = (design, ch) => analyseCase(design, ch, { ...CALM });
+export const timeStep = cond => Math.min(0.02, 1 / (cond.freq * 20));
 const G = 9.81, AIR = 1.225, WATER = 1000, DECK_THICK = 0.5;
 
 // Nodal forces [fx0, fy0, fx1, fy1, ...] and nodal masses for the chosen conditions.
@@ -80,25 +86,32 @@ function analyseCase(design, ch, cond, { frames = false } = {}) {
   };
   let deflection = deflect(u);
   const history = [];
+  const nodeDofs = dofMap;
   if (cond.pga > 0) {
-    const dt = Math.min(0.02, 1 / (cond.freq * 25));
+    const dt = timeStep(cond);
+    const now = new Array(model.els.length);
     const total = new Float64Array(n);
     shake(model, M, xdir, groundMotion(cond, dt), dt, (du, step) => {
       for (let i = 0; i < n; i++) total[i] = u[i] + du[i];
-      axialForces(model, total).forEach((x, i) => {
-        if (x > maxT[i]) maxT[i] = x;
-        if (-x > maxC[i]) maxC[i] = -x;
-      });
-      deflection = Math.max(deflection, deflect(total));
+      axialForces(model, total, now);
+      for (let i = 0; i < now.length; i++) {
+        if (now[i] > maxT[i]) maxT[i] = now[i];
+        if (-now[i] > maxC[i]) maxC[i] = -now[i];
+      }
+      for (let i = 0; i < nodeDofs.length; i += 2) {
+        const p = nodeDofs[i], q = nodeDofs[i + 1];
+        const d2 = (p >= 0 ? total[p] ** 2 : 0) + (q >= 0 ? total[q] ** 2 : 0);
+        if (d2 > deflection * deflection) deflection = Math.sqrt(d2);
+      }
       if (frames && step % 3 === 0) history.push(full(total));
     });
   }
   const members = model.els.map((e, i) => {
     const tension = maxT[i] / (e.A * STEEL.fy);
-    const crush = maxC[i] / (e.A * STEEL.fy);
-    const buckle = maxC[i] / eulerLoad(STEEL.E, e.I, e.L);
-    const util = Math.max(tension, crush, buckle) * SAFETY;
-    const mode = buckle >= Math.max(tension, crush) ? 'buckling' : tension >= crush ? 'tension' : 'crushing';
+    const strut = maxC[i] / capacity(e, e.L);
+    const util = Math.max(tension, strut) * SAFETY;
+    const slender = eulerLoad(STEEL.E, e.I, e.L) < STEEL.fy * e.A;
+    const mode = tension >= strut ? 'tension' : slender ? 'buckling' : 'crushing';
     return { force: forces[i], util, mode };
   });
   const maxUtil = Math.max(...members.map(m => m.util));

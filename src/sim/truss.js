@@ -54,8 +54,9 @@ export function cholesky(A) {
   }
   return L;
 }
-export function backSolve(L, b) {
-  const n = L.length, x = Float64Array.from(b);
+export function backSolve(L, b, x = new Float64Array(L.length)) {
+  const n = L.length;
+  if (x !== b) x.set(b);
   for (let i = 0; i < n; i++) {
     for (let k = 0; k < i; k++) x[i] -= L[i][k] * x[k];
     x[i] /= L[i][i];
@@ -67,22 +68,23 @@ export function backSolve(L, b) {
   return x;
 }
 // Axial force per member; tension positive.
-export function axialForces(model, u) {
-  return model.els.map(e => {
-    const g = i => (e.dofs[i] >= 0 ? u[e.dofs[i]] : 0);
-    return e.k * ((g(2) - g(0)) * e.c + (g(3) - g(1)) * e.s);
-  });
+export function axialForces(model, u, out = new Array(model.els.length)) {
+  const { els } = model;
+  for (let i = 0; i < els.length; i++) {
+    const e = els[i], d = e.dofs;
+    const ax = d[0] >= 0 ? u[d[0]] : 0, ay = d[1] >= 0 ? u[d[1]] : 0;
+    const bx = d[2] >= 0 ? u[d[2]] : 0, by = d[3] >= 0 ? u[d[3]] : 0;
+    out[i] = e.k * ((bx - ax) * e.c + (by - ay) * e.s);
+  }
+  return out;
 }
 
-// Linear response to horizontal ground acceleration ag(t), Newmark average acceleration.
-// M is the lumped mass per free DOF; xdir[i] = 1 for horizontal DOFs.
-export function shake(model, M, xdir, ag, dt, onStep, damping = 0.05) {
+// Lowest sideways natural frequency (rad/s) by inverse iteration; 0 for a mechanism.
+export function firstFrequency(model, M, xdir) {
   const { n, K } = model;
-  // mass-proportional damping tuned to the first-mode estimate
-  let v = Float64Array.from(xdir);
   const LK = cholesky(K);
-  if (!LK) return false;
-  let w2 = 0;
+  if (!LK) return 0;
+  let v = Float64Array.from(xdir), w2 = 0;
   for (let it = 0; it < 8; it++) {
     const y = backSolve(LK, v.map((x, i) => M[i] * x));
     let num = 0, den = 0;
@@ -91,25 +93,35 @@ export function shake(model, M, xdir, ag, dt, onStep, damping = 0.05) {
     const norm = Math.hypot(...y) || 1;
     v = y.map(x => x / norm);
   }
-  const c = 2 * damping * Math.sqrt(w2);
+  return Math.sqrt(w2);
+}
+
+// Linear response to horizontal ground acceleration ag(t), Newmark average acceleration.
+// M is the lumped mass per free DOF; xdir[i] = 1 for horizontal DOFs.
+export function shake(model, M, xdir, ag, dt, onStep, damping = 0.05) {
+  const { n, K } = model;
+  const w = firstFrequency(model, M, xdir);
+  if (!w) return false;
+  const c = 2 * damping * w;
   const a0 = 4 / (dt * dt), a1 = 2 / dt;
   const Keff = K.map(r => Float64Array.from(r));
   for (let i = 0; i < n; i++) Keff[i][i] += a0 * M[i] + a1 * c * M[i];
   const L = cholesky(Keff);
   let u = new Float64Array(n), vel = new Float64Array(n);
   let acc = Float64Array.from(xdir, x => -x * ag[0]);
+  let next = new Float64Array(n);
+  const rhs = new Float64Array(n);
   for (let s = 1; s < ag.length; s++) {
-    const rhs = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       rhs[i] = M[i] * (-xdir[i] * ag[s] + a0 * u[i] + 4 / dt * vel[i] + acc[i] + c * (a1 * u[i] + vel[i]));
     }
-    const next = backSolve(L, rhs);
+    backSolve(L, rhs, next);
     for (let i = 0; i < n; i++) {
       const an = a0 * (next[i] - u[i]) - 4 / dt * vel[i] - acc[i];
       vel[i] += dt / 2 * (acc[i] + an);
       acc[i] = an;
     }
-    u = next;
+    [u, next] = [next, u];
     onStep(u, s);
   }
   return true;

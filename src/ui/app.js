@@ -1,303 +1,502 @@
 import { CHALLENGES } from '../challenges/index.js';
 import { PRESETS, SLIDERS, CALM } from '../sim/conditions.js';
-import { analyse } from '../sim/analyse.js';
+import { analyse, timeStep } from '../sim/analyse.js';
 import { DIAMETERS } from '../sim/truss.js';
+import { createRenderer, drawChart } from './render.js';
+import { starterDesign } from './starters.js';
+import { simulate, RAMP, SNAPPED, BUCKLED } from '../sim/dynamics.js';
+import { createParticles } from './particles.js';
+import { loadDesign, saveDesign } from './storage.js';
 
 const $ = id => document.getElementById(id);
-const canvas = $('view'), g = canvas.getContext('2d');
-let key = 'bridge', ch = CHALLENGES[key], cond = { ...CALM };
-let mode = 'evolve', evolved = null, mine = blank(), picked = null;
-let history = [], run = 0, running = false, anim = null, last = null;
+const canvas = $('view');
+const renderer = createRenderer(canvas);
+const MAX_JOINTS = 30;
 
-function blank() {
-  return { nodes: ch.fixed.map(n => ({ ...n })), members: ch.required.map(([a, b]) => ({ a, b, size: 4 })) };
-}
+let key = 'bridge', ch = CHALLENGES[key], cond = { ...CALM }, preset = 0;
+let mode = 'evolve', tool = 'draw';
+let evolved = null, evolvedFor = '', history = [], generation = 0, lineage = 1, run = 0, running = false;
+let mine, undoStack = [], picked = null, pointer = null, drag = null;
+let state = null, anim = null, snapshots = [], bestMass = Infinity;
+const particles = createParticles();
+
+const clone = d => structuredClone(d);
+const blank = () => ({ nodes: ch.fixed.map(n => ({ ...n })), members: ch.required.map(([a, b]) => ({ a, b, size: 4 })) });
 const current = () => (mode === 'evolve' ? evolved : mine);
+const condName = () => (preset === null ? 'your own conditions' : preset === 0 ? 'a calm day' : `the ${PRESETS[preset].name} preset`);
 
-// ---------- worker ----------
-const worker = new Worker(new URL('../workers/evolve.js', import.meta.url), { type: 'module' });
-worker.onerror = e => { $('warn').textContent = 'The evolution worker failed to load: ' + e.message; };
-worker.onmessage = ({ data }) => {
-  if (data.run !== run) return;
-  evolved = data.design;
-  $('gen').textContent = `Generation ${data.generation}`;
-  history.push(data.passes ? data.mass : null);
-  drawChart();
-  if (mode === 'evolve' && !anim) refresh();
-};
+// ---------- evolution worker ----------
+let worker;
+function makeWorker() {
+  worker = new Worker(new URL('../workers/evolve.js', import.meta.url), { type: 'module' });
+  worker.onerror = e => { setRunning(false); $('warn').textContent = 'Evolution could not run in this browser. Try an up-to-date Chrome, Edge, Safari or Firefox. ' + (e.message || ''); };
+  worker.onmessage = ({ data }) => {
+    if (data.run !== run) return;
+    evolved = data.design;
+    generation = data.generation;
+    lineage = data.lineage;
+    history.push(data.passes ? data.mass : null);
+    // keep a snapshot whenever a passing design gets noticeably lighter, for the time-lapse
+    if (data.passes && data.mass < bestMass * 0.985) {
+      bestMass = data.mass;
+      snapshots.push({ design: data.design, generation: data.generation, mass: data.mass });
+      if (snapshots.length > 160) snapshots = snapshots.filter((_, i) => i % 2 === 0 || i > 150);
+    }
+    $('lapse').disabled = $('copy').disabled = false;
+    drawChart($('chart'), history);
+    showGeneration();
+    if (mode === 'evolve' && !anim) refresh();
+  };
+}
+makeWorker();
+function showGeneration() {
+  $('gen').textContent = generation.toLocaleString();
+  $('status').textContent = run === 0 ? 'Not started' : running ? (lineage > 1 ? `Evolving… family ${lineage}` : 'Evolving…') : generation ? 'Paused' : 'Starting…';
+}
 function setRunning(on) {
   running = on;
   $('pause').disabled = run === 0;
   $('pause').textContent = on || run === 0 ? 'Pause' : 'Resume';
+  $('start').textContent = run === 0 ? 'Start evolving' : 'Restart';
+  showGeneration();
 }
-function stopEvolution() {
-  worker.postMessage({ type: 'pause' });
-  run = 0; evolved = null; history = []; $('gen').textContent = '';
-  setRunning(false); drawChart();
+const pause = () => { if (running) { worker.postMessage({ type: 'pause' }); setRunning(false); } };
+function resetEvolution() {
+  // a fresh worker drops any slow generation still being computed
+  if (run) { worker.terminate(); makeWorker(); }
+  run = 0; evolved = null; evolvedFor = ''; history = []; generation = 0; lineage = 1;
+  snapshots = []; bestMass = Infinity;
+  $('lapse').disabled = $('copy').disabled = true;
+  setRunning(false);
+  drawChart($('chart'), history);
 }
 $('start').onclick = () => {
-  stopAnim(); stopEvolution();
+  stopAnim();
+  resetEvolution();
   run = Date.now();
-  worker.postMessage({ type: 'start', run, challenge: key, cond, seed: Number($('seed').value) || 1 });
+  evolvedFor = condName();
+  const seed = Math.max(1, Math.floor(Number($('seed').value)) || 1);
+  $('seed').value = seed;
+  worker.postMessage({ type: 'start', run, challenge: key, cond: { ...cond }, seed });
   setRunning(true);
+  refresh();
 };
 $('pause').onclick = () => {
+  stopAnim();
   worker.postMessage({ type: running ? 'pause' : 'resume' });
   setRunning(!running);
+  refresh();
 };
 
-// ---------- controls ----------
-for (const [k, c] of Object.entries(CHALLENGES)) $('challenge').add(new Option(c.name, k));
-PRESETS.forEach((p, i) => $('preset').add(new Option(p.name, i)));
-$('preset').add(new Option('Custom', 'custom'));
-DIAMETERS.forEach((d, i) => $('size').add(new Option(`${d * 1000} mm`, i, i === 4, i === 4)));
-for (const s of SLIDERS) {
-  const label = document.createElement('label');
-  label.innerHTML = `${s.label}: <span id="v_${s.key}"></span><input type="range" id="s_${s.key}" min="${s.min}" max="${s.max}" step="${s.step}">`;
-  $('sliders').append(label);
-  label.querySelector('input').oninput = e => {
-    cond[s.key] = Number(e.target.value);
-    $('preset').value = 'custom';
-    $('note').textContent = 'Your own values.';
-    changed();
-  };
+// ---------- challenge, presets, sliders ----------
+const ICONS = {
+  bridge: 'M3 28h48M3 28l12-14h24l12 14M15 14l6 14 6-14 6 14 6-14',
+  tower: 'M18 36L24 3h6l6 33M21 20l14 16M33 20L19 36M22 12l11 8M32 12l-11 8',
+  crane: 'M6 3v33M6 8h44L6 28M20 8v15M34 8v8M50 8v10',
+};
+for (const [k, c] of Object.entries(CHALLENGES)) {
+  const b = document.createElement('button');
+  b.dataset.key = k;
+  b.innerHTML = `<svg viewBox="0 0 54 40" aria-hidden="true"><path d="${ICONS[k]}"/></svg><span><b>${c.name}</b><small>${c.brief}</small></span>`;
+  b.onclick = () => selectChallenge(k);
+  $('challenges').append(b);
 }
-function syncSliders() {
+const SHORT = ['Calm day', 'Tsunami 2004', 'Haiyan 2013', 'Mumbai 2005', 'Bhuj quake 2001', 'Ahmedabad 2001'];
+PRESETS.forEach((p, i) => {
+  const b = document.createElement('button');
+  b.textContent = SHORT[i] ?? p.name;
+  b.title = p.name;
+  b.onclick = () => applyPreset(i);
+  $('presets').append(b);
+});
+const GROUPS = [['Wind and rain', ['wind', 'rain']], ['Water', ['depth', 'flow']], ['Earthquake', ['pga', 'freq', 'duration']]];
+for (const [title, keys] of GROUPS) {
+  const set = document.createElement('fieldset');
+  set.innerHTML = `<legend>${title}</legend>`;
+  for (const k of keys) {
+    const s = SLIDERS.find(x => x.key === k);
+    const label = document.createElement('label');
+    label.className = 'slider';
+    label.innerHTML = `${s.label.replace('Shaking (peak ground acceleration)', 'Peak ground acceleration')} <output id="v_${k}"></output><input type="range" id="s_${k}" min="${s.min}" max="${s.max}" step="${s.step}">`;
+    set.append(label);
+    label.querySelector('input').oninput = e => {
+      cond[k] = Number(e.target.value);
+      preset = null;
+      conditionsChanged();
+    };
+  }
+  $('sliders').append(set);
+}
+function syncControls() {
   for (const s of SLIDERS) {
     $('s_' + s.key).value = cond[s.key];
     $('v_' + s.key).textContent = `${cond[s.key]} ${s.unit}`;
   }
+  const off = { rain: !ch.deck.length, flow: !cond.depth, freq: !cond.pga, duration: !cond.pga };
+  for (const [k, v] of Object.entries(off)) $('s_' + k).parentElement.classList.toggle('off', v);
+  [...$('presets').children].forEach((b, i) => b.setAttribute('aria-pressed', i === preset));
+  [...$('challenges').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.key === key));
+  const note = $('note');
+  note.textContent = preset === null ? 'Your own values.' : `${PRESETS[preset].name}. ${PRESETS[preset].note} `;
+  if (preset !== null && PRESETS[preset].source) {
+    note.append(Object.assign(document.createElement('a'), { href: PRESETS[preset].source, textContent: 'Source', target: '_blank', rel: 'noopener' }));
+  }
 }
 function applyPreset(i) {
-  const p = PRESETS[i];
-  cond = { ...CALM, ...p.set };
-  $('note').textContent = p.note + ' ';
-  if (p.source) {
-    const a = Object.assign(document.createElement('a'), { href: p.source, textContent: 'Source', target: '_blank', rel: 'noopener' });
-    $('note').append(a);
-  }
-  changed();
+  preset = i;
+  cond = { ...CALM, ...PRESETS[i].set };
+  conditionsChanged();
 }
-function changed() { stopAnim(); stopEvolution(); syncSliders(); refresh(); }
-$('preset').onchange = e => { if (e.target.value !== 'custom') applyPreset(Number(e.target.value)); };
-$('challenge').onchange = e => {
-  key = e.target.value; ch = CHALLENGES[key]; mine = blank(); picked = null;
-  $('brief').textContent = `${ch.brief} Maximum movement ${ch.limit * 1000} mm.`;
-  changed();
-};
+// Keep the evolved design on screen so it can be tested against the new conditions.
+let pending = 0;
+function conditionsChanged() {
+  stopAnim();
+  pause();
+  syncControls();
+  cancelAnimationFrame(pending);
+  pending = requestAnimationFrame(refresh);
+}
+function selectChallenge(k) {
+  stopAnim();
+  key = k; ch = CHALLENGES[k];
+  mine = loadDesign(k, ch) ?? blank(); undoStack = []; picked = null; $('undo').disabled = true;
+  resetEvolution();
+  syncControls();
+  refresh();
+}
+
+// ---------- modes and tools ----------
 function setMode(m) {
-  mode = m; picked = null; stopAnim();
-  if (m === 'build' && running) { worker.postMessage({ type: 'pause' }); setRunning(false); }
-  $('modeEvolve').classList.toggle('on', m === 'evolve');
-  $('modeBuild').classList.toggle('on', m === 'build');
+  stopAnim();
+  if (m === 'build') pause();
+  mode = m; picked = null; pointer = null;
+  $('modeEvolve').setAttribute('aria-pressed', m === 'evolve');
+  $('modeBuild').setAttribute('aria-pressed', m === 'build');
   $('evolveBar').hidden = m !== 'evolve';
   $('buildBar').hidden = m !== 'build';
+  canvas.classList.toggle('build', m === 'build');
   refresh();
 }
 $('modeEvolve').onclick = () => setMode('evolve');
 $('modeBuild').onclick = () => setMode('build');
-$('clear').onclick = () => { mine = blank(); picked = null; stopAnim(); refresh(); };
-
-// ---------- geometry ----------
-function viewBox() {
-  const xs = ch.fixed.map(n => n.x).concat(ch.bounds.x0, ch.bounds.x1);
-  const ys = ch.fixed.map(n => n.y).concat(ch.bounds.y0, ch.bounds.y1, ch.groundY);
-  const x0 = Math.min(...xs) - 2, x1 = Math.max(...xs) + 2, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 2;
-  const k = Math.min(canvas.width / (x1 - x0), canvas.height / (y1 - y0));
-  const ox = (canvas.width - k * (x1 - x0)) / 2, oy = (canvas.height - k * (y1 - y0)) / 2;
-  return { k, X: x => ox + (x - x0) * k, Y: y => canvas.height - oy - (y - y0) * k,
-    x: px => (px - ox) / k + x0, y: py => (canvas.height - oy - py) / k + y0 };
+function setTool(t) {
+  tool = t; picked = null;
+  $('toolDraw').setAttribute('aria-pressed', t === 'draw');
+  $('toolErase').setAttribute('aria-pressed', t === 'erase');
+  refresh();
 }
-
-canvas.onclick = e => {
-  if (mode !== 'build') return;
+$('toolDraw').onclick = () => setTool('draw');
+$('toolErase').onclick = () => setTool('erase');
+DIAMETERS.forEach((d, i) => $('size').add(new Option(`${Math.round(d * 1000)} mm`, i, i === 5, i === 5)));
+function remember(snapshot = clone(mine)) {
+  undoStack.push(snapshot);
+  if (undoStack.length > 100) undoStack.shift();
+  $('undo').disabled = false;
+}
+function undo() {
+  if (!undoStack.length) return;
   stopAnim();
-  const r = canvas.getBoundingClientRect(), v = viewBox();
-  const px = (e.clientX - r.left) * canvas.width / r.width, py = (e.clientY - r.top) * canvas.height / r.height;
-  const near = mine.nodes.findIndex(n => Math.hypot(v.X(n.x) - px, v.Y(n.y) - py) < 16);
-  const tool = $('tool').value;
-  if (tool === 'joint' && near < 0) {
-    const snap = a => Math.round(a * 2) / 2, x = snap(v.x(px)), y = snap(v.y(py));
-    const b = ch.bounds;
-    if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) mine.nodes.push({ x, y });
-  } else if (tool === 'member' && near >= 0) {
-    if (picked === null) picked = near;
-    else {
-      if (picked !== near) {
-        const i = mine.members.findIndex(m => (m.a === picked && m.b === near) || (m.b === picked && m.a === near));
-        const required = ch.required.some(([a, b]) => (a === picked && b === near) || (b === picked && a === near));
-        if (i < 0) mine.members.push({ a: picked, b: near, size: Number($('size').value) });
-        else if (!required) mine.members.splice(i, 1);
-        else mine.members[i].size = Number($('size').value);
-      }
-      picked = null;
-    }
-  } else if (tool === 'erase') {
-    if (near >= ch.fixed.length) {
-      mine.members = mine.members.filter(m => m.a !== near && m.b !== near)
-        .map(m => ({ ...m, a: m.a > near ? m.a - 1 : m.a, b: m.b > near ? m.b - 1 : m.b }));
-      mine.nodes.splice(near, 1);
-    } else if (near < 0) {
-      const d = m => {
-        const a = mine.nodes[m.a], b = mine.nodes[m.b];
-        const ax = v.X(a.x), ay = v.Y(a.y), dx = v.X(b.x) - ax, dy = v.Y(b.y) - ay;
-        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-        return Math.hypot(ax + t * dx - px, ay + t * dy - py);
-      };
-      const i = mine.members.findIndex((m, j) => j >= ch.required.length && d(m) < 8);
-      if (i >= 0) mine.members.splice(i, 1);
+  mine = undoStack.pop(); picked = null;
+  $('undo').disabled = !undoStack.length;
+  refresh();
+}
+$('undo').onclick = undo;
+$('clear').onclick = () => { stopAnim(); remember(); mine = blank(); picked = null; refresh(); };
+$('starter').onclick = () => { stopAnim(); remember(); mine = starterDesign(key, ch); picked = null; refresh(); };
+$('helpBtn').onclick = () => {
+  $('help').hidden = !$('help').hidden;
+  $('helpBtn').setAttribute('aria-expanded', !$('help').hidden);
+};
+$('copy').onclick = () => {
+  if (!evolved) return;
+  stopAnim(); remember(); mine = clone(evolved); setMode('build');
+};
+$('lapse').onclick = timelapse;
+addEventListener('keydown', e => {
+  if (e.target.matches('input,select,button,summary,a')) return;
+  if (e.code === 'Space' && !$('replay').disabled) { e.preventDefault(); replay(); return; }
+  if (mode !== 'build') return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+  else if (e.key === 'Escape') { picked = null; refresh(); }
+});
+
+// ---------- drawing your own ----------
+const at = e => {
+  const r = canvas.getBoundingClientRect();
+  return { px: e.clientX - r.left, py: e.clientY - r.top };
+};
+const nearJoint = ({ px, py }, skip = -1) => {
+  const v = renderer.view(ch);
+  let best = -1, dist = 18;
+  mine.nodes.forEach((n, i) => {
+    const d = Math.hypot(v.X(n.x) - px, v.Y(n.y) - py);
+    if (i !== skip && d < dist) { best = i; dist = d; }
+  });
+  return best;
+};
+const snapPoint = ({ px, py }) => {
+  const v = renderer.view(ch), b = ch.bounds;
+  const x = Math.round(v.x(px) * 2) / 2, y = Math.round(v.y(py) * 2) / 2;
+  return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 ? { x, y } : null;
+};
+const nearBeam = ({ px, py }) => {
+  const v = renderer.view(ch);
+  let best = -1, dist = 10;
+  mine.members.forEach((m, i) => {
+    const a = mine.nodes[m.a], b = mine.nodes[m.b];
+    const ax = v.X(a.x), ay = v.Y(a.y), dx = v.X(b.x) - ax, dy = v.Y(b.y) - ay;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+    const d = Math.hypot(ax + t * dx - px, ay + t * dy - py);
+    if (d < dist) { best = i; dist = d; }
+  });
+  return best;
+};
+const same = (m, a, b) => (m.a === a && m.b === b) || (m.a === b && m.b === a);
+function connect(a, b) {
+  if (a === b) return;
+  const size = Number($('size').value);
+  const found = mine.members.find(m => same(m, a, b));
+  if (!found) mine.members.push({ a, b, size });
+  else found.size = size;
+}
+function erase(p) {
+  const j = nearJoint(p);
+  if (j >= ch.fixed.length) {
+    remember();
+    mine.members = mine.members.filter(m => m.a !== j && m.b !== j)
+      .map(m => ({ ...m, a: m.a > j ? m.a - 1 : m.a, b: m.b > j ? m.b - 1 : m.b }));
+    mine.nodes.splice(j, 1);
+  } else {
+    const i = nearBeam(p);
+    if (i < 0) return;
+    const m = mine.members[i];
+    if (ch.required.some(([a, b]) => same(m, a, b))) { flash('That beam is the deck, so it has to stay.'); return; }
+    remember();
+    mine.members.splice(i, 1);
+  }
+}
+function flash(text) { $('tip').textContent = text; }
+function tap(p) {
+  if (tool === 'erase') { erase(p); picked = null; refresh(); return; }
+  let j = nearJoint(p);
+  if (j < 0) {
+    const point = snapPoint(p);
+    if (!point) { picked = null; refresh(); flash('Stay inside the dotted build area.'); return; }
+    j = mine.nodes.findIndex(n => n.x === point.x && n.y === point.y);
+    if (j < 0) {
+      if (mine.nodes.length >= MAX_JOINTS) { flash(`The limit is ${MAX_JOINTS} joints.`); return; }
+      remember();
+      mine.nodes.push(point);
+      j = mine.nodes.length - 1;
+      if (picked !== null) connect(picked, j);
+      picked = picked === null ? null : j;
+      refresh();
+      return;
     }
   }
+  if (picked === null) picked = j;
+  else if (picked === j) picked = null;
+  else { remember(); connect(picked, j); picked = null; }
   refresh();
-};
+}
+canvas.addEventListener('pointerdown', e => {
+  if (mode !== 'build' || e.button > 0) return;
+  stopAnim();
+  const p = at(e), j = nearJoint(p);
+  drag = { start: p, joint: tool === 'draw' && j >= ch.fixed.length ? j : -1, moved: false, before: clone(mine) };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (mode !== 'build') return;
+  pointer = at(e);
+  if (drag && drag.joint >= 0 && Math.hypot(pointer.px - drag.start.px, pointer.py - drag.start.py) > 6) {
+    drag.moved = true;
+    const point = snapPoint(pointer);
+    if (point && !mine.nodes.some((n, i) => i !== drag.joint && n.x === point.x && n.y === point.y)) {
+      Object.assign(mine.nodes[drag.joint], point);
+      refresh();
+    }
+  } else if (picked !== null && !anim) paint();
+});
+canvas.addEventListener('pointerup', e => {
+  if (mode !== 'build' || !drag) return;
+  const d = drag;
+  drag = null;
+  if (d.moved) { remember(d.before); picked = null; refresh(); } else tap(at(e));
+});
+canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('pointerleave', () => { pointer = null; if (picked !== null && !anim) paint(); });
 
 // ---------- results ----------
 function evaluate(design, frames = false) {
   if (!design) return null;
-  // unused joints would make the stiffness matrix singular, so leave them out
+  // joints with no beams would make the stiffness matrix singular, so leave them out
   const used = new Set(design.members.flatMap(m => [m.a, m.b]));
   const map = new Map();
   const nodes = design.nodes.filter((n, i) => used.has(i) && map.set(i, map.size));
-  const loadsOk = ch.loads.every(l => map.get(l.node) === l.node);
-  if (!design.members.length || !loadsOk || ch.fixed.some((_, i) => !used.has(i))) {
-    return { res: { stable: false }, design };
-  }
+  const complete = design.members.length && ch.fixed.every((_, i) => used.has(i));
+  if (!complete) return { res: { stable: false }, design };
   const compact = { nodes, members: design.members.map(m => ({ ...m, a: map.get(m.a), b: map.get(m.b) })) };
   return { res: analyse(compact, ch, cond, { frames }), design: compact };
 }
-function describe(res) {
-  return `${Math.round(res.mass).toLocaleString()} kg, ${res.passes ? 'passes' : 'fails'}`;
+const kg = m => `${Math.round(m).toLocaleString()} kg`;
+function meter(id, ratio) {
+  $(id).style.width = `${Math.min(100, ratio * 100)}%`;
+  $(id).classList.toggle('bad', ratio > 1);
 }
-function refresh() {
-  const design = current();
-  last = evaluate(design);
-  const box = $('result');
-  if (!design) box.textContent = 'Press "Start evolving" to breed designs for these conditions.';
-  else if (!last.res.stable) box.innerHTML = '<b class="fail">Not stable yet.</b> Connect every marked joint, and triangulate so nothing can fold.';
-  else {
-    const r = last.res, worst = r.members.reduce((a, b) => (b.util > a.util ? b : a));
-    box.innerHTML = `<b class="${r.passes ? 'pass' : 'fail'}">${r.passes ? 'Survives' : 'Fails'}</b><br>
-      Steel mass: ${Math.round(r.mass).toLocaleString()} kg<br>
-      Hardest-worked member: ${Math.round(r.maxUtil * 100)}% of the limit (${worst.mode}, safety factor 1.5 included)<br>
-      Largest joint movement: ${(r.deflection * 1000).toFixed(1)} mm of ${ch.limit * 1000} mm allowed`;
-    const other = mode === 'build' ? evaluate(evolved) : evaluate(mine);
-    if (other?.res.stable) box.innerHTML += `<br>${mode === 'build' ? 'Evolution' : 'Your design'}: ${describe(other.res)}`;
-  }
-  const dry = cond.depth > 0 && ch.groundY + cond.depth <= ch.bounds.y0;
-  $('warn').textContent = dry ? 'The water stays below this structure, so it has no effect here. Raise the depth to reach it.' : '';
-  $('replay').disabled = !last?.res.stable;
-  draw(last);
-}
+function stats() {
+  const res = state?.res, ok = res?.stable;
+  $('tVerdict').className = 'tile verdict' + (ok ? (res.passes ? ' pass' : ' fail') : '');
+  $('verdict').textContent = !res ? 'Ready' : !ok ? 'Unstable' : res.passes ? 'Survives' : 'Fails';
+  const over = ok ? res.members.filter(m => m.util > 1).length : 0;
+  $('why').textContent = !res ? 'Start evolving, or build your own.'
+    : !ok ? 'Every marked joint needs beams, and the shape must not be able to fold.'
+    : res.passes ? `Under ${condName()}.`
+    : over ? `${over} beam${over > 1 ? 's' : ''} over the limit.` : 'It bends more than allowed.';
+  $('mass').textContent = ok ? kg(res.mass) : '–';
+  $('stress').textContent = ok ? `${Math.round(res.maxUtil * 100).toLocaleString()}%` : '–';
+  $('mode').textContent = ok ? `of its limit, by ${res.members.reduce((a, b) => (b.util > a.util ? b : a)).mode}` : 'of its limit';
+  $('move').textContent = ok ? `${(res.deflection * 1000).toFixed(res.deflection < 0.1 ? 1 : 0)} mm` : '–';
+  $('moveLimit').textContent = `${ch.limit * 1000} mm allowed`;
+  meter('stressBar', ok ? res.maxUtil : 0);
+  meter('moveBar', ok ? res.deflection / ch.limit : 0);
 
-// ---------- drawing ----------
-function draw(state, disp = null, scale = 0, t = 0) {
-  const v = viewBox(), W = canvas.width;
-  g.clearRect(0, 0, W, canvas.height);
-  const shift = anim?.ground ? anim.ground(t) : 0;
-  g.fillStyle = '#d6d3d1';
-  g.fillRect(0, v.Y(ch.groundY), W, canvas.height);
-  if (key === 'crane') { g.fillRect(0, 0, v.X(0) + shift, canvas.height); }
-  if (cond.rain > 0) {
-    g.strokeStyle = '#93c5fd'; g.lineWidth = 1;
-    for (let i = 0; i < Math.min(220, 20 + cond.rain / 4); i++) {
-      const x = (i * 137.5) % W, y = (i * 71.3 + t * 600) % v.Y(ch.groundY);
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x - cond.wind / 40, y + 10); g.stroke();
+  const other = evaluate(mode === 'build' ? evolved : mine);
+  let versus = 'Safety factor of 1.5 applies';
+  if (ok && other?.res.stable) {
+    const label = mode === 'build' ? 'Evolution' : 'Your design';
+    versus = `${label}: ${kg(other.res.mass)}, ${other.res.passes ? 'survives' : 'fails'}`;
+    if (res.passes && other.res.passes) {
+      const mineMass = mode === 'build' ? res.mass : other.res.mass, evoMass = mode === 'build' ? other.res.mass : res.mass;
+      versus += mineMass < evoMass ? '. You are winning!' : '. Evolution is ahead.';
     }
   }
-  if (cond.wind > 0) {
-    g.fillStyle = '#64748b'; g.font = '16px system-ui';
-    g.fillText(`wind ${cond.wind} km/h →`, 14, 26);
-  }
-  const pos = i => {
-    const n = state.design.nodes[i];
-    return [v.X(n.x + (disp ? disp[2 * i] * scale : 0)) + shift, v.Y(n.y + (disp ? disp[2 * i + 1] * scale : 0))];
-  };
-  const design = mode === 'build' ? mine : state?.design;
-  if (design) {
-    const analysed = state?.res.stable ? state : null;
-    const shown = analysed ? analysed.design : design;
-    const P = i => (analysed ? pos(i) : [v.X(design.nodes[i].x), v.Y(design.nodes[i].y)]);
-    shown.members.forEach((m, i) => {
-      const info = analysed?.res.members[i];
-      const over = info && info.util > 1;
-      g.strokeStyle = !info ? '#64748b' : over ? '#f59e0b'
-        : `hsl(${info.force >= 0 ? 224 : 0} 75% ${75 - 35 * info.util}%)`;
-      g.lineWidth = 2 + DIAMETERS[m.size] * 22;
-      g.setLineDash(over ? [8, 6] : []);
-      g.beginPath(); g.moveTo(...P(m.a)); g.lineTo(...P(m.b)); g.stroke();
-    });
-    g.setLineDash([]);
-    // while building, also show joints not yet connected
-    const joints = mode === 'build' ? mine.nodes.map(n => [v.X(n.x), v.Y(n.y)]) : shown.nodes.map((_, i) => P(i));
-    joints.forEach(([x, y], i) => {
-      const n = (mode === 'build' ? mine : shown).nodes[i];
-      g.fillStyle = i === picked && mode === 'build' ? '#f59e0b' : '#0f172a';
-      if (mode === 'build' || !analysed) { g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); }
-      else { g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); }
-      if (n.support) { g.beginPath(); g.moveTo(x, y); g.lineTo(x - 11, y + 17); g.lineTo(x + 11, y + 17); g.fill(); }
-    });
-  } else {
-    g.fillStyle = '#0f172a';
-    for (const n of ch.fixed) { g.beginPath(); g.arc(v.X(n.x), v.Y(n.y), 5, 0, 7); g.fill(); }
-  }
-  g.fillStyle = '#b91c1c'; g.font = '14px system-ui';
-  for (const l of ch.loads) {
-    const n = ch.fixed[l.node], x = v.X(n.x) + shift, y = v.Y(n.y);
-    g.fillText(`↓${-l.fy / 1000} kN`, x - 22, y - 10);
-  }
-  if (cond.depth > 0) {
-    const top = v.Y(ch.groundY + cond.depth);
-    g.fillStyle = 'rgba(59,130,246,.22)';
-    g.beginPath(); g.moveTo(0, canvas.height);
-    for (let x = 0; x <= W; x += 12) g.lineTo(x, top + (cond.flow ? Math.sin(x / 35 - t * cond.flow * 2) * 4 : 0));
-    g.lineTo(W, canvas.height); g.fill();
-  }
-  if (disp && scale > 1) { g.fillStyle = '#475569'; g.fillText(`movement drawn ×${Math.round(scale)}`, W - 170, 22); }
+  $('versus').textContent = versus;
+}
+function hints() {
+  const messages = [];
+  if (cond.depth > 0 && ch.groundY + cond.depth <= ch.bounds.y0) messages.push('The water stays below this structure, so it has no effect here.');
+  if (cond.rain > 0 && !ch.deck.length) messages.push('The crane arm has no deck, so rain has no effect.');
+  if (mode === 'evolve' && evolved && evolvedFor !== condName()) messages.push(`This design was evolved for ${evolvedFor} and is now being tested under ${condName()}. Press Restart to evolve for these conditions.`);
+  $('warn').textContent = messages.join(' ');
+  let tip = '';
+  if (mode === 'build') {
+    if (tool === 'erase') tip = 'Tap a beam or a joint to remove it.';
+    else if (picked !== null) tip = 'Tap another joint or empty space to add a beam. Tap the same joint to stop.';
+    else tip = 'Tap empty space to add a joint. Tap two joints to connect them. Drag to move.';
+  } else if (!evolved) tip = run ? 'Breeding the first generation…' : 'Press “Start evolving”.';
+  $('tip').textContent = tip;
+}
+function paint(disp = null, scale = 0, t = 0, extra = {}) {
+  const ghost = mode === 'build' && picked !== null && pointer ? { from: picked, ...pointer } : null;
+  // an unstable or hand-drawn design is shown as drawn, including loose joints
+  const analysed = state?.res.stable && (mode === 'evolve' || mine.nodes.length === state.design.nodes.length);
+  renderer.draw({ ch, key, cond, t, disp, scale, ghost, picked: mode === 'build' ? picked : null, build: mode === 'build',
+    design: analysed ? state.design : current(), res: analysed ? state.res : null, particles, ...extra });
+}
+function refresh() {
+  if (mode === 'build' && !drag) saveDesign(key, mine);
+  state = evaluate(current());
+  stats();
+  hints();
+  $('replay').disabled = !state?.res.stable;
+  if (!anim) paint();
 }
 
-function stopAnim() { if (anim) cancelAnimationFrame(anim.id); anim = null; }
-$('replay').onclick = () => {
-  stopAnim();
-  if (running) { worker.postMessage({ type: 'pause' }); setRunning(false); }
-  const state = evaluate(current(), true);
-  if (!state?.res.stable) return;
-  const { res } = state, v = viewBox();
-  const scale = Math.max(1, Math.min(200, 25 / v.k / (res.deflection || 1)));
-  const dt = Math.min(0.02, 1 / (cond.freq * 25)) * 3;
-  const seconds = res.history.length ? res.history.length * dt : 3;
-  anim = { id: 0, ground: null };
-  if (cond.pga > 0) anim.ground = t => Math.sin(2 * Math.PI * cond.freq * t) * cond.pga * 14;
+// ---------- animations ----------
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function stopAnim() {
+  if (!anim) return;
+  cancelAnimationFrame(anim.id);
+  anim = null;
+  particles.clear();
+  $('replay').textContent = '▶ Test it';
+}
+// Runs step(seconds) every frame until it returns true.
+function animate(step, done) {
   const start = performance.now();
+  let last = start;
+  anim = { id: 0 };
+  $('replay').textContent = '■ Stop';
   const frame = now => {
-    const t = (now - start) / 1000;
-    if (t >= seconds) { stopAnim(); draw(state, res.u, scale); return; }
-    const disp = res.history.length ? res.history[Math.min(res.history.length - 1, Math.floor(t / dt))]
-      : res.u.map(x => x * Math.min(1, t / 1.5));
-    draw(state, disp, scale, t);
+    particles.update(Math.min(0.05, (now - last) / 1000));
+    last = now;
+    if (step(still() ? Infinity : Math.max(0, now - start) / 1000)) { stopAnim(); done(); return; }
     anim.id = requestAnimationFrame(frame);
   };
   anim.id = requestAnimationFrame(frame);
-};
-
-function drawChart() {
-  const c = $('chart'), x = c.getContext('2d');
-  x.clearRect(0, 0, c.width, c.height);
-  const vals = history.filter(m => m !== null);
-  x.font = '13px system-ui'; x.fillStyle = '#475569';
-  if (!vals.length) { x.fillText(history.length ? 'No passing design yet.' : 'Nothing to chart yet.', 14, 24); return; }
-  const max = Math.max(...vals);
-  x.strokeStyle = '#1d4ed8'; x.lineWidth = 2; x.beginPath();
-  let pen = false;
-  history.forEach((m, i) => {
-    if (m === null) { pen = false; return; }
-    const px = 10 + i / Math.max(1, history.length - 1) * (c.width - 20), py = c.height - 10 - m / max * (c.height - 40);
-    pen ? x.lineTo(px, py) : x.moveTo(px, py);
-    pen = true;
+}
+function replay() {
+  if (anim) { stopAnim(); refresh(); return; }
+  pause();
+  picked = null;
+  state = evaluate(current(), true);
+  if (!state?.res.stable) return;
+  stats();
+  const { res, design } = state;
+  const sim = simulate(design, ch, cond);
+  const damaged = sim.broken > 0 || sim.yielded > 0;
+  const v = renderer.view(ch);
+  // sound structures move very little, so exaggerate; damaged ones are shown at true scale
+  const scale = damaged ? 1 : Math.max(1, Math.min(150, 20 / v.k / (res.deflection || 1)));
+  const length = sim.frames.at(-1).t;
+  const disp = new Float64Array(design.nodes.length * 2);
+  let seen = 0;
+  const landed = new Set();
+  $('tip').textContent = cond.pga ? 'Shaking…' : damaged ? 'Applying the conditions…' : 'Loading up…';
+  animate(t => {
+    const index = Math.min(sim.frames.length - 1, Math.round(Math.min(t, length) * 60));
+    const f = sim.frames[index];
+    design.nodes.forEach((n, i) => { disp[2 * i] = f.pos[2 * i] - n.x; disp[2 * i + 1] = f.pos[2 * i + 1] - n.y; });
+    const view = renderer.view(ch);
+    const X = i => view.X(design.nodes[i].x + disp[2 * i] * scale), Y = i => view.Y(design.nodes[i].y + disp[2 * i + 1] * scale);
+    for (; seen < sim.events.length && sim.events[seen].frame <= index; seen++) {
+      const m = design.members[sim.events[seen].member];
+      particles.burst((X(m.a) + X(m.b)) / 2, (Y(m.a) + Y(m.b)) / 2, f.state[sim.events[seen].member] === SNAPPED ? '#ffb020' : '#e0334b');
+    }
+    design.nodes.forEach((n, i) => {
+      if (!n.support && !landed.has(i) && f.pos[2 * i + 1] <= ch.groundY + 0.02 && n.y > ch.groundY + 0.5) {
+        landed.add(i);
+        particles.burst(X(i), view.Y(ch.groundY), cond.depth ? '#6f9bff' : '#a8946f');
+      }
+    });
+    const ramp = Math.min(1, t / RAMP);
+    const ground = cond.pga && t < cond.duration ? Math.sin(2 * Math.PI * cond.freq * t) * cond.pga * 14 * Math.min(1, t) : 0;
+    paint(disp, scale, Math.min(t, length + 5), { ground, ramp, member: f.state });
+    return t >= length;
+  }, () => {
+    const gave = sim.final.filter(s => s === SNAPPED || s === BUCKLED).length;
+    $('tip').textContent = gave ? `${gave} beam${gave > 1 ? 's' : ''} buckled or snapped.`
+      : sim.yielded ? `${sim.yielded} beam${sim.yielded > 1 ? 's' : ''} stretched permanently, but nothing broke.`
+      : res.passes ? 'It survived with its safety margin intact.'
+      : 'It held this time, but without the required safety margin.';
   });
-  x.stroke();
-  x.fillText(`start of passing designs: ${Math.round(vals[0]).toLocaleString()} kg   now: ${Math.round(vals.at(-1)).toLocaleString()} kg`, 14, 18);
+}
+$('replay').onclick = replay;
+
+function timelapse() {
+  if (anim) { stopAnim(); refresh(); return; }
+  if (!snapshots.length) return;
+  pause();
+  const list = [...snapshots];
+  const each = Math.max(0.12, Math.min(0.6, 9 / list.length));
+  animate(t => {
+    const i = Math.min(list.length - 1, Math.floor(t / each));
+    const s = list[i];
+    renderer.draw({ ch, key, cond, design: s.design, res: evaluate(s.design).res, particles });
+    $('tip').textContent = `Generation ${s.generation.toLocaleString()} · ${kg(s.mass)}`;
+    return t >= list.length * each + 0.8;
+  }, () => refresh());
 }
 
-$('challenge').onchange({ target: { value: 'bridge' } });
-applyPreset(0);
-drawChart();
+new ResizeObserver(() => {
+  renderer.resize();
+  if (mine && !anim) paint();
+  drawChart($('chart'), history);
+}).observe(canvas);
+
+mine = loadDesign(key, ch) ?? blank();
+syncControls();
+renderer.resize();
+refresh();
+drawChart($('chart'), history);

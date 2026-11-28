@@ -4,57 +4,93 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Evolve: evolutionary structure design</title>
-<link rel="icon" href="data:,">
+<meta name="description" content="Breed bridges, towers and cranes, then hit them with wind, floods and earthquakes.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232346d8'/%3E%3Cpath d='M5 23h22L21 11H11zM11 11l5 12 5-12' fill='none' stroke='%23ffd23f' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="src/ui/style.css">
 </head>
 <body>
-<header><h1>Evolve</h1><p>Breed structures, then throw real-world conditions at them.</p></header>
+<header>
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>Evolve</h1><p>Breed structures. Then try to break them.</p></div></div>
+  <button id="helpBtn" class="ghost" aria-expanded="false">How it works</button>
+</header>
+<div id="help" class="help" hidden>
+  <div><b>1. Pick</b><span>a challenge and an incident, or set your own conditions.</span></div>
+  <div><b>2. Evolve</b><span>and watch hundreds of designs compete to use the least steel.</span></div>
+  <div><b>3. Test</b><span>the winner under other conditions. It stays on screen when you change them.</span></div>
+  <div><b>4. Compete</b><span>by building your own. Can you beat evolution?</span></div>
+</div>
 <main>
-  <aside>
-    <label>Challenge <select id="challenge"></select></label>
-    <p id="brief" class="hint"></p>
-    <label>Incident preset <select id="preset"></select></label>
+  <div class="challenges" id="challenges" role="group" aria-label="Challenge"></div>
+
+  <section class="stage card">
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Mode">
+        <button id="modeEvolve" aria-pressed="true">Evolution</button>
+        <button id="modeBuild" aria-pressed="false">Build your own</button>
+      </div>
+      <div id="evolveBar" class="group">
+        <button id="start" class="primary">Start evolving</button>
+        <button id="pause" disabled>Pause</button>
+        <button id="lapse" disabled title="Replay how the design improved">⏪ Time-lapse</button>
+        <button id="copy" disabled title="Edit this design yourself">Edit a copy</button>
+        <label class="seed" title="The same seed and conditions give the same run">Seed <input id="seed" type="number" value="1" min="1" step="1"></label>
+      </div>
+      <div id="buildBar" class="group" hidden>
+        <div class="seg" role="group" aria-label="Tool">
+          <button id="toolDraw" aria-pressed="true">Draw</button>
+          <button id="toolErase" aria-pressed="false">Erase</button>
+        </div>
+        <label>Tube <select id="size"></select></label>
+        <button id="undo" disabled>Undo</button>
+        <button id="starter">Starter design</button>
+        <button id="clear">Clear</button>
+      </div>
+      <button id="replay" class="yellow">▶ Test it</button>
+    </div>
+    <div class="canvasWrap">
+      <canvas id="view" role="img" aria-label="Structure view"></canvas>
+      <div id="tip" class="tip"></div>
+    </div>
+    <p class="legend"><i class="t"></i>Tension<i class="c"></i>Compression<i class="o"></i>Over the limit or failed<span>Deeper colour = working harder</span></p>
+    <p id="warn" class="warn" role="status"></p>
+  </section>
+
+  <div class="stats" aria-live="polite">
+    <div class="tile verdict" id="tVerdict"><small>Verdict</small><strong id="verdict">–</strong><span id="why"></span></div>
+    <div class="tile blue"><small>Steel used</small><strong id="mass">–</strong><span id="versus"></span></div>
+    <div class="tile"><small>Hardest-worked beam</small><strong id="stress">–</strong><span id="mode"></span><div class="meter"><i id="stressBar"></i></div></div>
+    <div class="tile"><small>Largest movement</small><strong id="move">–</strong><span id="moveLimit"></span><div class="meter"><i id="moveBar"></i></div></div>
+    <div class="tile yellowTile"><small>Generation</small><strong id="gen">0</strong><span id="status">Not started</span></div>
+  </div>
+
+  <aside class="card">
+    <h2>Incidents</h2>
+    <div id="presets" class="chips" role="group" aria-label="Incident preset"></div>
     <p id="note" class="hint"></p>
+    <h2>Conditions</h2>
     <div id="sliders"></div>
   </aside>
-  <section>
-    <nav>
-      <button id="modeEvolve" class="tab on">Evolution</button>
-      <button id="modeBuild" class="tab">Build your own</button>
-    </nav>
-    <div id="evolveBar" class="bar">
-      <button id="start" class="primary">Start evolving</button>
-      <button id="pause" disabled>Pause</button>
-      <label class="inline">Seed <input id="seed" type="number" value="1" min="1"></label>
-      <span id="gen"></span>
-    </div>
-    <div id="buildBar" class="bar" hidden>
-      <label class="inline">Tool <select id="tool">
-        <option value="joint">Add joint</option><option value="member">Connect / disconnect</option><option value="erase">Erase</option>
-      </select></label>
-      <label class="inline">Tube size <select id="size"></select></label>
-      <button id="clear">Clear</button>
-    </div>
-    <canvas id="view" width="960" height="600"></canvas>
-    <p class="legend"><i style="background:#1d4ed8"></i>tension <i style="background:#dc2626"></i>compression
-      <i style="background:#f59e0b"></i>over the limit (dashed). Deeper colour means closer to the limit.</p>
-    <button id="replay">Replay under these conditions</button>
-    <p id="warn" class="warn"></p>
-    <div id="result"></div>
-    <h2>Lightest passing design by generation</h2>
-    <canvas id="chart" width="960" height="180"></canvas>
-    <details><summary>What this simulation leaves out</summary>
-      <ul>
-        <li>2D only. Wind and water push sideways within the picture.</li>
-        <li>Pin joints, small deflections and elastic steel. Supports never break, so a bridge deck being washed off is not modelled.</li>
-        <li>Wind and flow are steady pushes. Waves, debris, scour and gusts are not modelled.</li>
-        <li>Shaking is horizontal, synthetic motion, not a real recording.</li>
-        <li>Every design must also pass on a calm day. This is a learning toy, not an engineering design tool.</li>
-      </ul>
-      <p>The presets are inspired by real disasters in which many people lost their lives. They are simplified and do not recreate those events.</p>
-    </details>
+
+  <section class="card chartCard">
+    <h2>Lightest passing design, generation by generation</h2>
+    <canvas id="chart" role="img" aria-label="Chart of steel mass by generation"></canvas>
   </section>
+
+  <details class="card limits"><summary>What this simulation leaves out</summary>
+    <ul>
+      <li>2D only. Wind and water push sideways within the picture.</li>
+      <li>Pin joints, small deflections and elastic steel. Supports never break, so a bridge deck being washed off is not modelled.</li>
+      <li>Wind and flow are steady pushes. Waves, debris, scour and gusts are not modelled.</li>
+      <li>Shaking is horizontal, synthetic motion, not a real recording.</li>
+      <li>“Test it” steps the structure through time: beams yield, buckle, snap and fall. It ignores bending, collisions between beams and how joints really fail.</li>
+      <li>The verdict asks for a safety factor of 1.5, so a design can fail the verdict yet hold in the test.</li>
+      <li>Every design must also pass on a calm day. This is a learning toy, not an engineering design tool.</li>
+    </ul>
+    <p>The presets are inspired by real disasters in which many people lost their lives. They are simplified and do not recreate those events.</p>
+  </details>
 </main>
+<footer>Built by Balamurugan Devadarshan · own truss solver and genetic algorithm, no libraries</footer>
+<noscript>This app needs JavaScript.</noscript>
 <script type="module" src="src/ui/app.js"></script>
 </body>
 </html>

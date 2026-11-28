@@ -4,8 +4,12 @@ Breed bridges, towers and crane arms with a genetic algorithm, then test them ag
 
 ## Features
 - Own 2D truss solver (direct stiffness), Euler buckling, yield and deflection checks
-- Time-history shaking analysis (Newmark)
-- Genetic algorithm with crossover, mutation, member splitting and resizing, run in a Web Worker
+- Time-history shaking analysis (Newmark), Rankine-Gordon column strength
+- Non-linear collapse simulation: yielding, buckling, rupture and falling joints. Evolved winners must pass it too
+- Evolution time-lapse and "edit a copy" of any evolved design
+- Genetic algorithm with crossover, mutation, member splitting, pruning and resizing, run in a Web Worker. A stalled run starts a new family and keeps the champion
+- Build your own (draw, drag, erase, undo) and compare with evolution
+- Your own designs are saved in your browser
 - Sliders for every condition, plus presets inspired by real incidents
 - No libraries and no build step
 

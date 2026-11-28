@@ -1,4 +1,5 @@
 import { analyse } from '../sim/analyse.js';
+import { simulate } from '../sim/dynamics.js';
 import { DIAMETERS } from '../sim/truss.js';
 
 export function rng(seed) {
@@ -59,10 +60,11 @@ export function randomDesign(ch, r) {
 
 export function mutate(design, ch, r) {
   const d = clone(design);
-  const nf = ch.fixed.length, free = d.nodes.length - nf;
+  const nf = ch.fixed.length;
   const times = 1 + Math.floor(r() * 3);
   for (let t = 0; t < times; t++) {
     const roll = r();
+    const free = d.nodes.length - nf;
     if (r() < 0.12 && d.members.length && d.nodes.length < nf + ch.free[1]) {
       // split a member and brace the new joint: shortens members that would buckle
       const i = Math.floor(r() * d.members.length), m = d.members[i], c = d.nodes.length;
@@ -145,16 +147,41 @@ function resize(design, res, r) {
   return d;
 }
 
+// Drop one of the least-used members: idle steel is wasted mass.
+function prune(design, res, ch, r) {
+  const idle = res.members.map((m, i) => [m.util, i]).sort((a, b) => a[0] - b[0]);
+  const gone = idle[Math.floor(r() * Math.min(4, idle.length))][1];
+  const d = clone(design);
+  d.members.splice(gone, 1);
+  return repair(d, ch);
+}
+
 export function createEvolution(ch, cond, { seed = 1, size = 80 } = {}) {
   const r = rng(seed);
   const make = design => ({ design, ...score(design, ch, cond) });
-  let pop = [];
-  for (let tries = 0; pop.length < size && tries < size * 20; tries++) {
-    const s = make(randomDesign(ch, r));
-    if (s.res.stable) pop.push(s);
-  }
-  while (pop.length < size) pop.push(make(randomDesign(ch, r)));
-  pop.sort((a, b) => a.score - b.score);
+  const populate = () => {
+    const fresh = [];
+    for (let tries = 0; fresh.length < size && tries < size * 20; tries++) {
+      const s = make(randomDesign(ch, r));
+      if (s.res.stable) fresh.push(s);
+    }
+    while (fresh.length < size) fresh.push(make(randomDesign(ch, r)));
+    return fresh.sort((a, b) => a.score - b.score);
+  };
+  let pop = populate();
+  // champion = best ever; mark = this lineage's last real improvement
+  // A champion must also come through the time-stepping test with nothing broken.
+  const proven = s => {
+    if (simulate(s.design, ch, cond).broken === 0) return true;
+    s.score = s.score * 3 + 2000;
+    s.res = { ...s.res, passes: false };
+    return false;
+  };
+  const firstProven = () => {
+    while (pop[0].res.passes && !proven(pop[0])) pop.sort((a, b) => a.score - b.score);
+    return pop[0];
+  };
+  let champion = firstProven(), mark = pop[0].score, stale = 0, lineage = 1;
   let generation = 0;
   const tournament = () => {
     let best = pick(r, pop);
@@ -162,7 +189,8 @@ export function createEvolution(ch, cond, { seed = 1, size = 80 } = {}) {
     return best;
   };
   return {
-    get best() { return pop[0]; },
+    get best() { return champion; },
+    get lineage() { return lineage; },
     get generation() { return generation; },
     step() {
       const next = pop.slice(0, 4);
@@ -170,7 +198,9 @@ export function createEvolution(ch, cond, { seed = 1, size = 80 } = {}) {
       while (next.length < size) {
         const a = tournament();
         let child;
-        if (r() < 0.2 && a.res.stable) child = resize(a.design, a.res, r);
+        const dice = r();
+        if (dice < 0.2 && a.res.stable) child = resize(a.design, a.res, r);
+        else if (dice < 0.3 && a.res.stable) child = prune(a.design, a.res, ch, r);
         else child = mutate(r() < 0.35 ? crossover(a.design, tournament().design, ch, r) : a.design, ch, r);
         // diversity: a few fresh designs every generation
         if (r() < 0.04) child = randomDesign(ch, r);
@@ -178,7 +208,22 @@ export function createEvolution(ch, cond, { seed = 1, size = 80 } = {}) {
       }
       pop = next.sort((a, b) => a.score - b.score);
       generation++;
-      return pop[0];
+      const top = pop[0];
+      if (top.score < champion.score) {
+        if (!top.res.passes) champion = top;
+        // testing takes time, so only crown a passing design that is clearly lighter
+        else if (!champion.res.passes || top.score < champion.score * 0.98) {
+          if (proven(top)) champion = top;
+          else pop.sort((a, b) => a.score - b.score);
+        }
+      }
+      if (pop[0].score < mark * 0.995) { mark = pop[0].score; stale = 0; } else stale++;
+      // Stuck: start a new family from scratch, but remember the champion.
+      if (stale >= 250) {
+        pop = populate();
+        mark = pop[0].score; stale = 0; lineage++;
+      }
+      return champion;
     },
   };
 }
