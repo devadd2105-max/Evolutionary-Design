@@ -1,4 +1,5 @@
-import { CHALLENGES } from '../challenges/index.js';
+import { CHALLENGES, withDuty } from '../challenges/index.js';
+import { createTraffic, totalTonnes, TRAFFIC_PRESETS } from '../sim/traffic.js';
 import { PRESETS, SLIDERS, CALM } from '../sim/conditions.js';
 import { analyse, timeStep } from '../sim/analyse.js';
 import { DIAMETERS } from '../sim/truss.js';
@@ -9,6 +10,7 @@ import { createParticles } from './particles.js';
 import { loadDesign, saveDesign } from './storage.js';
 
 const $ = id => document.getElementById(id);
+let duty = 1;
 const canvas = $('view');
 const renderer = createRenderer(canvas);
 const MAX_JOINTS = 30;
@@ -77,7 +79,7 @@ $('start').onclick = () => {
   evolvedFor = condName();
   const seed = Math.max(1, Math.floor(Number($('seed').value)) || 1);
   $('seed').value = seed;
-  worker.postMessage({ type: 'start', run, challenge: key, cond: { ...cond }, seed });
+  worker.postMessage({ type: 'start', run, challenge: key, duty, cond: { ...cond }, seed });
   setRunning(true);
   refresh();
 };
@@ -158,12 +160,103 @@ function conditionsChanged() {
 }
 function selectChallenge(k) {
   stopAnim();
-  key = k; ch = CHALLENGES[k];
+  key = k; ch = withDuty(CHALLENGES[k], duty);
+  $('dutyBox').hidden = $('driveBtn').hidden = k !== 'bridge';
+  if (k !== 'bridge') showDrive(false);
   mine = loadDesign(k, ch) ?? blank(); undoStack = []; picked = null; $('undo').disabled = true;
   resetEvolution();
   syncControls();
   refresh();
 }
+
+$('duty').onchange = e => {
+  duty = Number(e.target.value);
+  stopAnim(); pause();
+  ch = withDuty(CHALLENGES[key], duty);
+  evolvedFor = evolved ? 'a different bridge load' : evolvedFor;
+  refresh();
+};
+
+// ---------- drive ----------
+let plan = { ...TRAFFIC_PRESETS.light };
+const DRIVE = [
+  ['cyclist', 'Cyclists', 0, 20, 1, ''], ['motorbike', 'Motorbikes', 0, 20, 1, ''], ['car', 'Cars', 0, 20, 1, ''], ['truck', 'Trucks', 0, 10, 1, ''],
+  ['truckTonnes', 'Each truck weighs', 10, 60, 1, ' t'], ['speed', 'Speed', 5, 90, 5, ' km/h'], ['gap', 'Gap between vehicles', 1, 20, 1, ' m'], ['lanes', 'Lanes loaded', 1, 2, 1, ''],
+];
+for (const [k, label, min, max, step] of DRIVE) {
+  const el = document.createElement('label');
+  el.className = 'slider';
+  el.innerHTML = `${label} <output id="d_${k}"></output><input type="range" id="r_${k}" min="${min}" max="${max}" step="${step}">`;
+  $('driveSliders').append(el);
+  el.querySelector('input').oninput = e => { stopAnim(); plan[k] = Number(e.target.value); plan.label = 'Custom'; syncDrive(); refresh(); };
+}
+for (const preset of Object.values(TRAFFIC_PRESETS)) {
+  const b = document.createElement('button');
+  b.textContent = preset.label;
+  b.onclick = () => { stopAnim(); plan = { ...preset }; syncDrive(); refresh(); };
+  $('trafficPresets').append(b);
+}
+function syncDrive() {
+  for (const [k, , , , , unit] of DRIVE) { $('r_' + k).value = plan[k]; $('d_' + k).textContent = plan[k] + unit; }
+  [...$('trafficPresets').children].forEach(b => b.setAttribute('aria-pressed', b.textContent === plan.label));
+  $('driveInfo').textContent = `${totalTonnes(plan).toFixed(1)} t of traffic in total. This bridge is built to carry about ${20 * duty} t at once.`;
+}
+function showDrive(on) {
+  $('drivePanel').hidden = !on;
+  $('driveBtn').setAttribute('aria-expanded', on);
+}
+$('driveBtn').onclick = () => { stopAnim(); showDrive($('drivePanel').hidden); syncDrive(); refresh(); };
+
+function drive() {
+  if (anim) { stopAnim(); syncDrive(); refresh(); return; }
+  pause();
+  picked = null;
+  state = evaluate(current());
+  if (!state?.res.stable) { $('driveInfo').textContent = 'Build or evolve a stable bridge first.'; return; }
+  if (!plan.cyclist && !plan.motorbike && !plan.car && !plan.truck) { $('driveInfo').textContent = 'Add at least one vehicle.'; return; }
+  const { design } = state;
+  const traffic = createTraffic(design, ch, cond, plan);
+  const road = { ...ch, loads: [], pad: 6 };
+  const rate = () => Number($('rate').value);
+  const disp = new Float64Array(design.nodes.length * 2);
+  let done = 0, owed = 0, last = null, scale = 8, seen = 0, status = traffic.status();
+  const landed = new Set();
+  $('go').textContent = 'Stop';
+  $('tip').textContent = 'Traffic is on its way…';
+  canvas.scrollIntoView({ block: 'nearest' });
+  animate((t, elapsed) => {
+    owed += last === null ? 1 : Math.min(0.1, elapsed - last) * 60 * (status.crashed ? 1 : rate());
+    last = elapsed;
+    for (; owed >= 1 && !status.finished; owed--) { status = traffic.step(); done++; }
+    const damaged = status.crashed || status.failed || status.yielded;
+    if (damaged) scale += (1 - scale) * (status.crashed ? 1 : 0.15);
+    design.nodes.forEach((n, i) => { disp[2 * i] = status.positions[2 * i] - n.x; disp[2 * i + 1] = status.positions[2 * i + 1] - n.y; });
+    const view = renderer.view(road);
+    for (; seen < status.events.length; seen++) {
+      const m = design.members[status.events[seen].member];
+      particles.burst(view.X((status.positions[2 * m.a] + status.positions[2 * m.b]) / 2), view.Y((status.positions[2 * m.a + 1] + status.positions[2 * m.b + 1]) / 2 * scale), '#ffb020');
+    }
+    for (const v of status.vehicles) {
+      v.drawY = v.falling ? v.y : v.y * scale;
+      if (v.landed && !landed.has(v)) { landed.add(v); particles.burst(view.X(v.x - v.length / 2), view.Y(ch.groundY), cond.depth ? '#6f9bff' : '#a8946f', 30); }
+    }
+    renderer.draw({ ch: road, key, cond, t: done / 60, ramp: Math.min(1, done / 60 / RAMP), design, res: state.res, member: status.states,
+      disp, scale, particles, vehicles: status.vehicles, road: true,
+      ground: cond.pga && done / 60 < cond.duration ? Math.sin(2 * Math.PI * cond.freq * done / 60) * cond.pga * 10 : 0 });
+    $('driveInfo').textContent = `On the bridge: ${status.onBridge.toFixed(1)} t · Peak: ${status.peak.toFixed(1)} t · Crossed: ${status.crossed} of ${status.total}`;
+    $('tip').textContent = status.crashed ? 'The bridge is giving way!' : status.failed ? `${status.failed} beams have failed.` : status.yielded ? `${status.yielded} beams are stretching.` : 'Traffic is crossing…';
+    return status.finished;
+  }, () => {
+    const s = status;
+    const text = s.crashed ? `Collapsed with up to ${s.peak.toFixed(1)} t on it. ${s.fallen} vehicle${s.fallen === 1 ? '' : 's'} went down with it, ${s.crossed} of ${s.total} got across.`
+      : s.failed ? `All ${s.total} got across, but ${s.failed} beam${s.failed > 1 ? 's' : ''} failed. Peak ${s.peak.toFixed(1)} t.`
+      : s.yielded ? `All ${s.total} got across, but ${s.yielded} beam${s.yielded > 1 ? 's' : ''} stretched permanently. Peak ${s.peak.toFixed(1)} t.`
+      : `All ${s.total} got across safely. Peak ${s.peak.toFixed(1)} t.`;
+    $('driveInfo').textContent = text;
+    $('tip').textContent = text;
+  });
+}
+$('go').onclick = drive;
 
 // ---------- modes and tools ----------
 function setMode(m) {
@@ -410,6 +503,7 @@ function stopAnim() {
   cancelAnimationFrame(anim.id);
   anim = null;
   particles.clear();
+  $('go').textContent = 'Start driving';
   $('replay').textContent = '▶ Test it';
 }
 // Runs step(seconds) every frame until it returns true.
@@ -421,7 +515,8 @@ function animate(step, done) {
   const frame = now => {
     particles.update(Math.min(0.05, (now - last) / 1000));
     last = now;
-    if (step(still() ? Infinity : Math.max(0, now - start) / 1000)) { stopAnim(); done(); return; }
+    const elapsed = Math.max(0, now - start) / 1000;
+    if (step(still() ? Infinity : elapsed, elapsed)) { stopAnim(); done(); return; }
     anim.id = requestAnimationFrame(frame);
   };
   anim.id = requestAnimationFrame(frame);
@@ -497,6 +592,7 @@ new ResizeObserver(() => {
 
 mine = loadDesign(key, ch) ?? blank();
 syncControls();
+syncDrive();
 renderer.resize();
 refresh();
 drawChart($('chart'), history);

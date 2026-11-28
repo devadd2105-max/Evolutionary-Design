@@ -12,7 +12,9 @@ const BEARING_TRAVEL = 0.4;
 export const RAMP = 1.5;
 const smooth = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-export function simulate(design, ch, cond, { seconds } = {}) {
+// Advances the structure one animation frame at a time. `traffic` may hold extra downward
+// load (N) and mass (kg) per joint, which the caller can change between frames.
+export function createStepper(design, ch, cond) {
   const { nodes, members } = design;
   const calm = buildLoads(design, ch, { ...CALM });
   const event = buildLoads(design, ch, cond);
@@ -45,7 +47,7 @@ export function simulate(design, ch, cond, { seconds } = {}) {
   const model = calm.model, M = new Float64Array(model.n), xdir = new Float64Array(model.n);
   model.dofMap.forEach((d, i) => { if (d >= 0) { M[d] = mass[i >> 1]; xdir[d] = i % 2 ? 0 : 1; } });
   const damping = cond.pga ? 0.1 * (firstFrequency(model, M, xdir) || 6) : 1.2;
-  const total = seconds ?? (cond.pga ? cond.duration + 2 : 4.5);
+  const traffic = { load: new Float64Array(n), mass: new Float64Array(n) };
   const agStep = timeStep(cond);
   const ag = cond.pga ? groundMotion(cond, agStep) : null;
   const groundAt = t => {
@@ -54,15 +56,15 @@ export function simulate(design, ch, cond, { seconds } = {}) {
     return i >= ag.length - 1 ? 0 : ag[i] + (ag[i + 1] - ag[i]) * (k - i);
   };
 
-  const frames = [], events = [];
-  const record = t => frames.push({ t, pos: Float32Array.from(pos), state: Uint8Array.from(bars, b => b.state) });
-  record(0);
-  let t = 0, extraTime = 0;
-  for (let f = 1; f * FRAME <= total + extraTime + 1e-9; f++) {
+  const events = [];
+  let t = 0, f = 0;
+  function advance() {
+    f++;
     for (let s = 0; s < perFrame; s++) {
       t += dt;
       const ramp = smooth(t / RAMP), a = groundAt(t);
       for (let i = 0; i < 2 * n; i++) force[i] = calm.F[i] + ramp * (event.F[i] - calm.F[i]) - damping * mass[i >> 1] * vel[i];
+      for (let i = 0; i < n; i++) force[2 * i + 1] -= traffic.load[i];
       if (a) for (let i = 0; i < n; i++) force[2 * i] -= mass[i] * a;
       for (let k = 0; k < bars.length; k++) {
         const b = bars[k];
@@ -79,7 +81,11 @@ export function simulate(design, ch, cond, { seconds } = {}) {
           if (b.state === OK) b.state = YIELDED;
           if (b.plastic > RUPTURE_STRAIN) { b.state = SNAPPED; events.push({ frame: f, member: k }); continue; }
         } else if (b.state === BUCKLED) {
-          N = Math.max(N, -RESIDUAL * b.Pc);
+          // a crumpled strut stays shortened when the load comes off
+          if (N < -RESIDUAL * b.Pc) {
+            b.plastic = strain + RESIDUAL * b.Pc / b.EA;
+            N = -RESIDUAL * b.Pc;
+          }
         } else if (-N > b.Pc) {
           if (-N - b.Pc > CRUSH_SHORTENING * b.EA) {
             b.state = BUCKLED;
@@ -93,23 +99,38 @@ export function simulate(design, ch, cond, { seconds } = {}) {
       }
       for (let i = 0; i < n; i++) {
         const sup = nodes[i].support, x = 2 * i, y = x + 1;
-        if (sup !== 'pin') { vel[x] += dt * force[x] / mass[i]; pos[x] += dt * vel[x]; }
+        if (sup !== 'pin') { vel[x] += dt * force[x] / (mass[i] + traffic.mass[i]); pos[x] += dt * vel[x]; }
         // a sliding bearing has end stops
         if (sup === 'roller' && Math.abs(pos[x] - nodes[i].x) > BEARING_TRAVEL) {
           pos[x] = nodes[i].x + Math.sign(pos[x] - nodes[i].x) * BEARING_TRAVEL;
           vel[x] = 0;
         }
         if (!sup) {
-          vel[y] += dt * force[y] / mass[i]; pos[y] += dt * vel[y];
+          vel[y] += dt * force[y] / (mass[i] + traffic.mass[i]); pos[y] += dt * vel[y];
           if (pos[y] < ch.groundY) { pos[y] = ch.groundY; vel[y] = 0; vel[x] *= 0.98; }
         }
       }
     }
+  }
+  return { advance, traffic, events, bars, positions: pos, get frame() { return f; },
+    states: () => Uint8Array.from(bars, b => b.state) };
+}
+
+export function simulate(design, ch, cond, { seconds } = {}) {
+  const sim = createStepper(design, ch, cond);
+  const { events, positions } = sim;
+  const total = seconds ?? (cond.pga ? cond.duration + 2 : 4.5);
+  const frames = [];
+  const record = t => frames.push({ t, pos: Float32Array.from(positions), state: sim.states() });
+  record(0);
+  let extraTime = 0;
+  for (let f = 1; f * FRAME <= total + extraTime + 1e-9; f++) {
+    sim.advance();
     // give a late collapse time to reach the ground
     if (events.length) extraTime = Math.max(extraTime, Math.min(2.5, events.at(-1).frame * FRAME + 2.5 - total));
     record(f * FRAME);
   }
-  const final = bars.map(b => b.state);
-  return { frames, events, final, broken: final.filter(s => s >= SNAPPED).length,
-    yielded: final.filter(s => s === YIELDED).length, positions: pos };
+  const final = sim.states().slice();
+  return { frames, events, final: [...final], broken: final.filter(s => s >= SNAPPED).length,
+    yielded: final.filter(s => s === YIELDED).length, positions };
 }

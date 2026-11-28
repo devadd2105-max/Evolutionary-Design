@@ -85,6 +85,18 @@ function analyseCase(design, ch, cond, { frames = false } = {}) {
     return m;
   };
   let deflection = deflect(u);
+  // other positions of the working load, solved with the same stiffness factorisation
+  for (const pattern of ch.cases ?? []) {
+    const g = Float64Array.from(f);
+    for (const l of ch.loads) { const d = dofMap[2 * l.node + 1]; if (d >= 0) g[d] -= l.fy; }
+    for (const [node, weight] of pattern) { const d = dofMap[2 * node + 1]; if (d >= 0) g[d] -= weight; }
+    const w = backSolve(L, g);
+    axialForces(model, w).forEach((x, i) => {
+      if (x > maxT[i]) maxT[i] = x;
+      if (-x > maxC[i]) maxC[i] = -x;
+    });
+    deflection = Math.max(deflection, deflect(w));
+  }
   const history = [];
   const nodeDofs = dofMap;
   if (cond.pga > 0) {

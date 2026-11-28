@@ -42,10 +42,20 @@
         </div>
         <label>Tube <select id="size"></select></label>
         <button id="undo" disabled>Undo</button>
-        <button id="starter">Starter design</button>
+        <button id="starter" title="Load a starter design">Starter</button>
         <button id="clear">Clear</button>
       </div>
+      <button id="driveBtn" class="drive" aria-expanded="false">🚚 Drive</button>
       <button id="replay" class="yellow">▶ Test it</button>
+    </div>
+    <div id="drivePanel" class="drivePanel" hidden>
+      <div class="chips" id="trafficPresets" role="group" aria-label="Traffic preset"></div>
+      <div class="driveGrid" id="driveSliders"></div>
+      <div class="driveFoot">
+        <button id="go" class="primary">Start driving</button>
+        <label>Playback <select id="rate"><option value="1">1×</option><option value="2" selected>2×</option><option value="4">4×</option></select></label>
+        <p id="driveInfo" role="status"></p>
+      </div>
     </div>
     <div class="canvasWrap">
       <canvas id="view" role="img" aria-label="Structure view"></canvas>
@@ -64,6 +74,11 @@
   </div>
 
   <aside class="card">
+    <div id="dutyBox">
+      <h2>Bridge built to carry</h2>
+      <select id="duty" aria-label="Bridge built to carry"><option value="1">20 t (standard)</option><option value="2">40 t</option><option value="4">80 t</option><option value="7">140 t (heavy duty)</option></select>
+      <p class="hint">Sets the load evolution designs for and the verdict checks.</p>
+    </div>
     <h2>Incidents</h2>
     <div id="presets" class="chips" role="group" aria-label="Incident preset"></div>
     <p id="note" class="hint"></p>
@@ -83,6 +98,7 @@
       <li>Wind and flow are steady pushes. Waves, debris, scour and gusts are not modelled.</li>
       <li>Shaking is horizontal, synthetic motion, not a real recording.</li>
       <li>“Test it” steps the structure through time: beams yield, buckle, snap and fall. It ignores bending, collisions between beams and how joints really fail.</li>
+      <li>Drive mode treats traffic as moving weights on the deck joints. A second lane doubles the load. Vehicle suspension, braking forces and impacts from falling vehicles are ignored.</li>
       <li>The verdict asks for a safety factor of 1.5, so a design can fail the verdict yet hold in the test.</li>
       <li>Every design must also pass on a calm day. This is a learning toy, not an engineering design tool.</li>
     </ul>

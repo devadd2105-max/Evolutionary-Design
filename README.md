@@ -13,6 +13,9 @@ Breed bridges, towers and crane arms with a genetic algorithm, then test them ag
 - Sliders for every condition, plus presets inspired by real incidents
 - No libraries and no build step
 
+## Drive mode (bridge)
+Send cyclists, motorbikes, cars and trucks across any stable bridge. Set the numbers, truck weight, speed, spacing and lanes, and watch the moving load deflect, damage or collapse it. Bridges can be evolved to carry 20, 40, 80 or 140 t.
+
 ## Run it
 Serve the folder (opening `index.html` directly will not work):
 

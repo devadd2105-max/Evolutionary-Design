@@ -18,14 +18,15 @@ export function createRenderer(canvas) {
     const W = canvas.clientWidth || 800, H = canvas.clientHeight || 500;
     const xs = ch.fixed.map(n => n.x).concat(ch.bounds.x0, ch.bounds.x1);
     const ys = ch.fixed.map(n => n.y).concat(ch.bounds.y0, ch.bounds.y1, ch.groundY);
-    const x0 = Math.min(...xs) - 1.2, x1 = Math.max(...xs) + 1.2, y0 = Math.min(...ys) - 1.2, y1 = Math.max(...ys) + 2;
+    const pad = ch.pad ?? 1.2;
+    const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - 1.2, y1 = Math.max(...ys) + 2;
     const k = Math.min(W / (x1 - x0), H / (y1 - y0));
     const ox = (W - k * (x1 - x0)) / 2, oy = (H - k * (y1 - y0)) / 2;
     return { k, W, H, X: x => ox + (x - x0) * k, Y: y => H - oy - (y - y0) * k,
       x: px => (px - ox) / k + x0, y: py => (H - oy - py) / k + y0 };
   }
 
-  function draw({ ch, key, cond, design, res, build, picked, ghost, disp, scale, t = 0, ground = 0, ramp = 1, member, particles }) {
+  function draw({ ch, key, cond, design, res, build, picked, ghost, disp, scale, t = 0, ground = 0, ramp = 1, member, particles, vehicles, road }) {
     const { g, w: W, h: H } = fit(canvas);
     const v = view(ch);
     const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
@@ -165,6 +166,14 @@ export function createRenderer(canvas) {
       }
     }
 
+    if (road) {
+      const y = v.Y(0), left = v.X(ch.fixed[0].x), right = v.X(ch.fixed.at(-1).x);
+      g.fillStyle = '#3d4663';
+      g.fillRect(0, y - 1, left, 7);
+      g.fillRect(right, y - 1, W - right, 7);
+    }
+    if (vehicles) for (const car of vehicles) drawVehicle(g, v, car);
+
     g.font = `700 ${W < 500 ? 10 : 12}px system-ui`; g.textAlign = 'center';
     for (const l of ch.loads) {
       const n = ch.fixed[l.node];
@@ -205,6 +214,58 @@ export function createRenderer(canvas) {
   }
 
   return { view, draw, resize: () => fit(canvas) };
+}
+
+// Simple side views, drawn in metres with the front of the vehicle at x = 0.
+function drawVehicle(g, v, car) {
+  if (car.done || v.X(car.x) < -20 || v.X(car.x - car.length) > v.W + 20) return;
+  const k = v.k, L = car.length;
+  g.save();
+  g.translate(v.X(car.x - L / 2), v.Y(car.drawY));
+  g.rotate(-car.angle);
+  g.translate(L / 2 * k, 0);
+  const box = (x, y, w, h, colour, r = 0.2) => {
+    g.fillStyle = colour;
+    g.beginPath(); g.roundRect(x * k, -(y + h) * k - 3, w * k, h * k, r * k); g.fill();
+  };
+  const wheel = (back, r) => {
+    g.beginPath(); g.arc(-back * k, -r * k - 3, r * k, 0, 7);
+    g.fillStyle = '#10162e'; g.fill();
+    g.beginPath(); g.arc(-back * k, -r * k - 3, r * k * 0.4, 0, 7);
+    g.fillStyle = '#cfd6ea'; g.fill();
+  };
+  if (car.type === 'truck') {
+    const heavy = Math.min(1, (car.tonnes - 10) / 50);
+    box(-L, 0.7, L - 2.5, 2.1, `hsl(${45 - 40 * heavy} 90% ${60 - 12 * heavy}%)`, 0.15);
+    box(-2.35, 0.5, 2.35, 1.9, '#2346d8', 0.35);
+    box(-1.05, 1.45, 0.85, 0.7, '#bfe0ff', 0.12);
+    for (const [back] of car.axles) wheel(back, 0.55);
+    g.fillStyle = '#10162e'; g.font = `800 ${Math.max(9, 0.8 * k)}px system-ui`; g.textAlign = 'center';
+    g.fillText(`${car.tonnes} t`, -(L + 2.5) / 2 * k, -1.5 * k - 3);
+    g.textAlign = 'left';
+  } else if (car.type === 'car') {
+    box(-3.3, 0.9, 2.2, 0.75, '#e0334b', 0.35);
+    box(-L, 0.35, L, 0.75, '#e0334b', 0.35);
+    box(-2.9, 1.05, 0.75, 0.45, '#bfe0ff', 0.08);
+    box(-2, 1.05, 0.75, 0.45, '#bfe0ff', 0.08);
+    for (const [back] of car.axles) wheel(back, 0.38);
+  } else {
+    const bike = car.type === 'motorbike';
+    for (const [back] of car.axles) wheel(back, bike ? 0.36 : 0.4);
+    g.strokeStyle = bike ? '#ff8a00' : '#0f9d6c'; g.lineWidth = Math.max(2, (bike ? 0.28 : 0.1) * k);
+    const line = points => {
+      g.beginPath();
+      points.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x * k, -y * k - 3));
+      g.stroke();
+    };
+    const [a, b] = car.axles.map(([back]) => -back);
+    line([[b, 0.4], [(a + b) / 2, 0.75], [a, 0.4]]);
+    g.strokeStyle = '#0d1b4c'; g.lineWidth = Math.max(1.5, 0.16 * k);
+    line([[(a + b) / 2, 0.8], [(a + b) / 2 + 0.15, 1.45], [a - 0.1, 1.05]]);
+    g.beginPath(); g.arc(((a + b) / 2 + 0.28) * k, -1.7 * k - 3, 0.24 * k, 0, 7);
+    g.fillStyle = bike ? '#2346d8' : '#ffd23f'; g.fill();
+  }
+  g.restore();
 }
 
 export function drawChart(canvas, history) {
