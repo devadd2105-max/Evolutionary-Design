@@ -17,7 +17,7 @@
   <div><b>1. Pick</b><span>a challenge and an incident, or set your own conditions.</span></div>
   <div><b>2. Evolve</b><span>and watch hundreds of designs compete to use the least steel.</span></div>
   <div><b>3. Test</b><span>the winner under other conditions. It stays on screen when you change them.</span></div>
-  <div><b>4. Compete</b><span>by building your own. Can you beat evolution?</span></div>
+  <div><b>4. Compete</b><span>by building your own: pick a shape or drag to draw, and press Fix it if you get stuck.</span></div>
 </div>
 <main>
   <div class="challenges" id="challenges" role="group" aria-label="Challenge"></div>
@@ -38,15 +38,21 @@
       <div id="buildBar" class="group" hidden>
         <div class="seg" role="group" aria-label="Tool">
           <button id="toolDraw" aria-pressed="true">Draw</button>
+          <button id="toolMove" aria-pressed="false">Move</button>
           <button id="toolErase" aria-pressed="false">Erase</button>
         </div>
         <label>Tube <select id="size"></select></label>
         <button id="undo" disabled>Undo</button>
-        <button id="starter" title="Load a starter design">Starter</button>
+        <button id="fix" title="Add missing braces and thicken weak beams">✨ Fix it</button>
         <button id="clear">Clear</button>
       </div>
       <button id="driveBtn" class="drive" aria-expanded="false">🚚 Drive</button>
       <button id="replay" class="yellow">▶ Test it</button>
+    </div>
+    <div id="shapeBar" class="shapeBar" hidden>
+      <span>Start from a shape</span>
+      <div class="chips" id="shapes" role="group" aria-label="Ready-made shape"></div>
+      <label class="slider" id="heightBox">Height <output id="heightOut">3.5 m</output><input type="range" id="height" min="2" max="6" step="0.5" value="3.5"></label>
     </div>
     <div id="drivePanel" class="drivePanel" hidden>
       <div class="chips" id="trafficPresets" role="group" aria-label="Traffic preset"></div>

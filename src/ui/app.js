@@ -4,7 +4,7 @@ import { PRESETS, SLIDERS, CALM } from '../sim/conditions.js';
 import { analyse, timeStep } from '../sim/analyse.js';
 import { DIAMETERS } from '../sim/truss.js';
 import { createRenderer, drawChart } from './render.js';
-import { starterDesign } from './starters.js';
+import { SHAPES, fix, looseJoints } from './assist.js';
 import { simulate, RAMP, SNAPPED, BUCKLED } from '../sim/dynamics.js';
 import { createParticles } from './particles.js';
 import { loadDesign, saveDesign } from './storage.js';
@@ -19,6 +19,7 @@ let key = 'bridge', ch = CHALLENGES[key], cond = { ...CALM }, preset = 0;
 let mode = 'evolve', tool = 'draw';
 let evolved = null, evolvedFor = '', history = [], generation = 0, lineage = 1, run = 0, running = false;
 let mine, undoStack = [], picked = null, pointer = null, drag = null;
+let shaped = null;
 let state = null, anim = null, snapshots = [], bestMass = Infinity;
 const particles = createParticles();
 
@@ -164,6 +165,7 @@ function selectChallenge(k) {
   $('dutyBox').hidden = $('driveBtn').hidden = k !== 'bridge';
   if (k !== 'bridge') showDrive(false);
   mine = loadDesign(k, ch) ?? blank(); undoStack = []; picked = null; $('undo').disabled = true;
+  syncShapes();
   resetEvolution();
   syncControls();
   refresh();
@@ -266,7 +268,7 @@ function setMode(m) {
   $('modeEvolve').setAttribute('aria-pressed', m === 'evolve');
   $('modeBuild').setAttribute('aria-pressed', m === 'build');
   $('evolveBar').hidden = m !== 'evolve';
-  $('buildBar').hidden = m !== 'build';
+  $('buildBar').hidden = $('shapeBar').hidden = m !== 'build';
   canvas.classList.toggle('build', m === 'build');
   refresh();
 }
@@ -275,13 +277,16 @@ $('modeBuild').onclick = () => setMode('build');
 function setTool(t) {
   tool = t; picked = null;
   $('toolDraw').setAttribute('aria-pressed', t === 'draw');
+  $('toolMove').setAttribute('aria-pressed', t === 'move');
   $('toolErase').setAttribute('aria-pressed', t === 'erase');
   refresh();
 }
 $('toolDraw').onclick = () => setTool('draw');
 $('toolErase').onclick = () => setTool('erase');
+$('toolMove').onclick = () => setTool('move');
 DIAMETERS.forEach((d, i) => $('size').add(new Option(`${Math.round(d * 1000)} mm`, i, i === 5, i === 5)));
 function remember(snapshot = clone(mine)) {
+  shaped = null;
   undoStack.push(snapshot);
   if (undoStack.length > 100) undoStack.shift();
   $('undo').disabled = false;
@@ -289,13 +294,46 @@ function remember(snapshot = clone(mine)) {
 function undo() {
   if (!undoStack.length) return;
   stopAnim();
-  mine = undoStack.pop(); picked = null;
+  mine = undoStack.pop(); picked = null; shaped = null;
   $('undo').disabled = !undoStack.length;
   refresh();
 }
 $('undo').onclick = undo;
 $('clear').onclick = () => { stopAnim(); remember(); mine = blank(); picked = null; refresh(); };
-$('starter').onclick = () => { stopAnim(); remember(); mine = starterDesign(key, ch); picked = null; refresh(); };
+$('fix').onclick = () => {
+  stopAnim();
+  picked = null;
+  const out = fix(mine, ch, cond);
+  if (!out) { refresh(); flash('Add a joint or two away from the marked points first, or pick a shape.'); return; }
+  const changed = JSON.stringify(out.design) !== JSON.stringify(mine);
+  if (changed) { remember(); mine = out.design; }
+  refresh();
+  flash(!out.passes ? 'Braced and thickened, but it still fails here. Try another shape or height.'
+    : changed ? 'Fixed: braces added and weak beams thickened. Undo brings yours back.' : 'Nothing to fix: it already passes.');
+};
+
+// ---------- ready-made shapes ----------
+const heightNow = () => Number($('height').value);
+function useShape(shape) {
+  const made = shape.make(ch, heightNow());
+  mine = fix(made, ch, cond)?.design ?? made;
+  picked = null;
+  refresh();
+}
+function syncShapes() {
+  shaped = null;
+  $('heightBox').hidden = key !== 'bridge';
+  $('shapes').replaceChildren(...SHAPES[key].map((shape, i) => {
+    const b = Object.assign(document.createElement('button'), { textContent: shape.name, id: i ? '' : 'starter' });
+    b.onclick = () => { stopAnim(); remember(); shaped = shape; useShape(shape); };
+    return b;
+  }));
+}
+$('height').oninput = () => {
+  $('heightOut').textContent = `${heightNow()} m`;
+  // reshape only while the design is still exactly the ready-made one
+  if (shaped) { stopAnim(); useShape(shaped); }
+};
 $('helpBtn').onclick = () => {
   $('help').hidden = !$('help').hidden;
   $('helpBtn').setAttribute('aria-expanded', !$('help').hidden);
@@ -320,7 +358,7 @@ const at = e => {
 };
 const nearJoint = ({ px, py }, skip = -1) => {
   const v = renderer.view(ch);
-  let best = -1, dist = 18;
+  let best = -1, dist = 22;
   mine.nodes.forEach((n, i) => {
     const d = Math.hypot(v.X(n.x) - px, v.Y(n.y) - py);
     if (i !== skip && d < dist) { best = i; dist = d; }
@@ -369,7 +407,33 @@ function erase(p) {
   }
 }
 function flash(text) { $('tip').textContent = text; }
+// What a press at p would attach to: an existing joint, or a new grid point.
+function target(p) {
+  const j = nearJoint(p);
+  if (j >= 0) return { j, ...mine.nodes[j] };
+  const point = snapPoint(p);
+  return point && { j: mine.nodes.findIndex(n => n.x === point.x && n.y === point.y), ...point };
+}
+// Dragging draws a whole beam, adding joints at either end as needed.
+function drawBeam(from, to) {
+  const a = target(from), b = target(to);
+  picked = null;
+  if (!a || !b) { refresh(); flash('Stay inside the dotted build area.'); return; }
+  if (a.x === b.x && a.y === b.y) { refresh(); return; }
+  if (mine.nodes.length + (a.j < 0) + (b.j < 0) > MAX_JOINTS) { refresh(); flash(`The limit is ${MAX_JOINTS} joints.`); return; }
+  remember();
+  const add = t => (t.j >= 0 ? t.j : mine.nodes.push({ x: t.x, y: t.y }) - 1);
+  connect(add(a), add(b));
+  refresh();
+}
+function ghostBeam() {
+  if (mode !== 'build' || tool !== 'draw' || !pointer) return null;
+  const from = drag?.moved ? target(drag.start) : picked !== null ? mine.nodes[picked] : null;
+  const to = from && target(pointer);
+  return to ? { from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y } } : null;
+}
 function tap(p) {
+  if (tool === 'move') return;
   if (tool === 'erase') { erase(p); picked = null; refresh(); return; }
   let j = nearJoint(p);
   if (j < 0) {
@@ -396,28 +460,33 @@ canvas.addEventListener('pointerdown', e => {
   if (mode !== 'build' || e.button > 0) return;
   stopAnim();
   const p = at(e), j = nearJoint(p);
-  drag = { start: p, joint: tool === 'draw' && j >= ch.fixed.length ? j : -1, moved: false, before: clone(mine) };
+  drag = { start: p, joint: tool === 'move' && j >= ch.fixed.length ? j : -1, moved: false, before: clone(mine) };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', e => {
   if (mode !== 'build') return;
   pointer = at(e);
-  if (drag && drag.joint >= 0 && Math.hypot(pointer.px - drag.start.px, pointer.py - drag.start.py) > 6) {
-    drag.moved = true;
+  if (drag && Math.hypot(pointer.px - drag.start.px, pointer.py - drag.start.py) > 8) drag.moved = true;
+  if (drag?.moved && drag.joint >= 0) {
     const point = snapPoint(pointer);
     if (point && !mine.nodes.some((n, i) => i !== drag.joint && n.x === point.x && n.y === point.y)) {
       Object.assign(mine.nodes[drag.joint], point);
       refresh();
     }
-  } else if (picked !== null && !anim) paint();
+  } else if (tool === 'draw' && (drag?.moved || picked !== null) && !anim) paint();
 });
 canvas.addEventListener('pointerup', e => {
   if (mode !== 'build' || !drag) return;
   const d = drag;
   drag = null;
-  if (d.moved) { remember(d.before); picked = null; refresh(); } else tap(at(e));
+  if (!d.moved || tool === 'erase') tap(at(e));
+  else if (tool === 'draw') drawBeam(d.start, at(e));
+  else {
+    if (d.joint >= 0 && JSON.stringify(d.before) !== JSON.stringify(mine)) remember(d.before);
+    refresh();
+  }
 });
-canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; if (!anim) refresh(); });
 canvas.addEventListener('pointerleave', () => { pointer = null; if (picked !== null && !anim) paint(); });
 
 // ---------- results ----------
@@ -437,13 +506,18 @@ function meter(id, ratio) {
   $(id).style.width = `${Math.min(100, ratio * 100)}%`;
   $(id).classList.toggle('bad', ratio > 1);
 }
+function unstableWhy() {
+  const loose = mode === 'build' ? looseJoints(mine, ch).length : 0;
+  return loose ? `${loose} joint${loose > 1 ? 's need' : ' needs'} more beams (ringed in red). Or press Fix it.`
+    : 'The shape can still fold. Make triangles, or press Fix it.';
+}
 function stats() {
   const res = state?.res, ok = res?.stable;
   $('tVerdict').className = 'tile verdict' + (ok ? (res.passes ? ' pass' : ' fail') : '');
   $('verdict').textContent = !res ? 'Ready' : !ok ? 'Unstable' : res.passes ? 'Survives' : 'Fails';
   const over = ok ? res.members.filter(m => m.util > 1).length : 0;
   $('why').textContent = !res ? 'Start evolving, or build your own.'
-    : !ok ? 'Every marked joint needs beams, and the shape must not be able to fold.'
+    : !ok ? unstableWhy()
     : res.passes ? `Under ${condName()}.`
     : over ? `${over} beam${over > 1 ? 's' : ''} over the limit.` : 'It bends more than allowed.';
   $('mass').textContent = ok ? kg(res.mass) : '–';
@@ -475,16 +549,18 @@ function hints() {
   let tip = '';
   if (mode === 'build') {
     if (tool === 'erase') tip = 'Tap a beam or a joint to remove it.';
+    else if (tool === 'move') tip = 'Drag a joint to move it.';
     else if (picked !== null) tip = 'Tap another joint or empty space to add a beam. Tap the same joint to stop.';
-    else tip = 'Tap empty space to add a joint. Tap two joints to connect them. Drag to move.';
+    else tip = 'Drag to draw a beam. Triangles hold their shape.';
   } else if (!evolved) tip = run ? 'Breeding the first generation…' : 'Press “Start evolving”.';
   $('tip').textContent = tip;
 }
 function paint(disp = null, scale = 0, t = 0, extra = {}) {
-  const ghost = mode === 'build' && picked !== null && pointer ? { from: picked, ...pointer } : null;
+  const ghost = ghostBeam();
+  const loose = mode === 'build' ? looseJoints(mine, ch) : [];
   // an unstable or hand-drawn design is shown as drawn, including loose joints
   const analysed = state?.res.stable && (mode === 'evolve' || mine.nodes.length === state.design.nodes.length);
-  renderer.draw({ ch, key, cond, t, disp, scale, ghost, picked: mode === 'build' ? picked : null, build: mode === 'build',
+  renderer.draw({ ch, key, cond, t, disp, scale, ghost, loose: disp ? [] : loose, picked: mode === 'build' ? picked : null, build: mode === 'build',
     design: analysed ? state.design : current(), res: analysed ? state.res : null, particles, ...extra });
 }
 function refresh() {
@@ -591,6 +667,7 @@ new ResizeObserver(() => {
 }).observe(canvas);
 
 mine = loadDesign(key, ch) ?? blank();
+syncShapes();
 syncControls();
 syncDrive();
 renderer.resize();

@@ -71,3 +71,6 @@ footer{text-align:center;color:var(--mute);font-size:12.5px;padding:8px 16px 28p
   #view{height:auto;aspect-ratio:1/1}.yellow{margin-left:0}.legend span{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.shapeBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 10px}.shapeBar>span{font-weight:600;font-size:13px}.shapeBar .chips{margin:0}.shapeBar .slider{margin:0 0 0 auto;width:170px}.shapeBar [hidden]{display:none}
+@media(max-width:700px){.shapeBar .slider{margin-left:0;width:100%}}
+#buildBar{gap:6px}#buildBar button{padding-left:11px;padding-right:11px}#buildBar+.drive+.yellow,.drive{white-space:nowrap}

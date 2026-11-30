@@ -26,7 +26,7 @@ export function createRenderer(canvas) {
       x: px => (px - ox) / k + x0, y: py => (H - oy - py) / k + y0 };
   }
 
-  function draw({ ch, key, cond, design, res, build, picked, ghost, disp, scale, t = 0, ground = 0, ramp = 1, member, particles, vehicles, road }) {
+  function draw({ ch, key, cond, design, res, build, picked, ghost, loose = [], disp, scale, t = 0, ground = 0, ramp = 1, member, particles, vehicles, road }) {
     const { g, w: W, h: H } = fit(canvas);
     const v = view(ch);
     const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
@@ -47,6 +47,8 @@ export function createRenderer(canvas) {
       g.setLineDash([3, 5]); g.strokeStyle = '#2346d877';
       g.strokeRect(v.X(b.x0), v.Y(b.y1), (b.x1 - b.x0) * v.k, (b.y1 - b.y0) * v.k);
       g.setLineDash([]);
+      g.fillStyle = '#2346d833';
+      for (let x = Math.ceil(b.x0); x <= b.x1; x++) for (let y = Math.ceil(b.y0); y <= b.y1; y++) g.fillRect(v.X(x) - 1, v.Y(y) - 1, 2, 2);
     }
 
     const floorY = v.Y(ch.groundY);
@@ -153,17 +155,31 @@ export function createRenderer(canvas) {
         g.fillStyle = i === picked ? '#ffd23f' : '#fff'; g.fill();
         g.lineWidth = 2; g.strokeStyle = '#0d1b4c'; g.stroke();
       });
-      if (ghost && design.nodes[ghost.from]) {
-        const [x, y] = P(ghost.from);
-        g.setLineDash([6, 6]); g.strokeStyle = '#2346d8'; g.lineWidth = 2;
-        line(x, y, ghost.px, ghost.py);
-        g.setLineDash([]);
+      g.strokeStyle = '#e0334b'; g.lineWidth = 2.5;
+      for (const i of loose) {
+        if (!design.nodes[i]) continue;
+        const [x, y] = P(i);
+        g.beginPath(); g.arc(x, y, 11, 0, 7); g.stroke();
       }
     } else {
       for (const n of ch.fixed) {
         g.beginPath(); g.arc(v.X(n.x), v.Y(n.y), 6, 0, 7);
         g.fillStyle = '#ffd23f'; g.fill(); g.strokeStyle = '#0d1b4c'; g.lineWidth = 2; g.stroke();
       }
+    }
+
+    // the beam about to be drawn, snapped to where it will land
+    if (ghost) {
+      const x1 = v.X(ghost.from.x), y1 = v.Y(ghost.from.y), x2 = v.X(ghost.to.x), y2 = v.Y(ghost.to.y);
+      g.setLineDash([6, 6]); g.strokeStyle = '#2346d8'; g.lineWidth = 2.5;
+      line(x1, y1, x2, y2);
+      g.setLineDash([]);
+      for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fillStyle = '#ffd23f'; g.fill(); g.stroke(); }
+      const long = Math.hypot(ghost.to.x - ghost.from.x, ghost.to.y - ghost.from.y);
+      g.font = '700 12px system-ui'; g.textAlign = 'center';
+      g.fillStyle = '#0d1b4c'; g.beginPath(); g.roundRect(x2 - 25, y2 - 34, 50, 18, 6); g.fill();
+      g.fillStyle = '#fff'; g.fillText(`${long.toFixed(1)} m`, x2, y2 - 21);
+      g.textAlign = 'left';
     }
 
     if (road) {
