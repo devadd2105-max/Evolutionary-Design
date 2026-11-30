@@ -52,7 +52,7 @@
     <div id="shapeBar" class="shapeBar" hidden>
       <span>Start from a shape</span>
       <div class="chips" id="shapes" role="group" aria-label="Ready-made shape"></div>
-      <label class="slider" id="heightBox">Height <output id="heightOut">3.5 m</output><input type="range" id="height" min="2" max="6" step="0.5" value="3.5"></label>
+      <label class="slider" id="heightBox">Height <output id="heightOut">3.5 m</output><input type="range" id="height" aria-label="Height" min="2" max="6" step="0.5" value="3.5"></label>
     </div>
     <div id="drivePanel" class="drivePanel" hidden>
       <div class="chips" id="trafficPresets" role="group" aria-label="Traffic preset"></div>
@@ -68,6 +68,7 @@
       <div id="tip" class="tip"></div>
     </div>
     <p class="legend"><i class="t"></i>Tension<i class="c"></i>Compression<i class="o"></i>Over the limit or failed<span>Deeper colour = working harder</span></p>
+    <p id="effect" class="effect" role="status"></p>
     <p id="warn" class="warn" role="status"></p>
   </section>
 

@@ -1,7 +1,8 @@
 import { CHALLENGES, withDuty } from '../challenges/index.js';
 import { createTraffic, totalTonnes, TRAFFIC_PRESETS } from '../sim/traffic.js';
 import { PRESETS, SLIDERS, CALM } from '../sim/conditions.js';
-import { analyse, timeStep } from '../sim/analyse.js';
+import { analyse, analyseCalm, timeStep } from '../sim/analyse.js';
+import { eventEffect } from './effect.js';
 import { DIAMETERS } from '../sim/truss.js';
 import { createRenderer, drawChart } from './render.js';
 import { SHAPES, fix, looseJoints } from './assist.js';
@@ -122,6 +123,7 @@ for (const [title, keys] of GROUPS) {
     label.className = 'slider';
     label.innerHTML = `${s.label.replace('Shaking (peak ground acceleration)', 'Peak ground acceleration')} <output id="v_${k}"></output><input type="range" id="s_${k}" min="${s.min}" max="${s.max}" step="${s.step}">`;
     set.append(label);
+    label.querySelector('input').setAttribute('aria-label', label.firstChild.textContent.trim());
     label.querySelector('input').oninput = e => {
       cond[k] = Number(e.target.value);
       preset = null;
@@ -190,6 +192,7 @@ for (const [k, label, min, max, step] of DRIVE) {
   el.className = 'slider';
   el.innerHTML = `${label} <output id="d_${k}"></output><input type="range" id="r_${k}" min="${min}" max="${max}" step="${step}">`;
   $('driveSliders').append(el);
+  el.querySelector('input').setAttribute('aria-label', label);
   el.querySelector('input').oninput = e => { stopAnim(); plan[k] = Number(e.target.value); plan.label = 'Custom'; syncDrive(); refresh(); };
 }
 for (const preset of Object.values(TRAFFIC_PRESETS)) {
@@ -254,7 +257,10 @@ function drive() {
       : s.failed ? `All ${s.total} got across, but ${s.failed} beam${s.failed > 1 ? 's' : ''} failed. Peak ${s.peak.toFixed(1)} t.`
       : s.yielded ? `All ${s.total} got across, but ${s.yielded} beam${s.yielded > 1 ? 's' : ''} stretched permanently. Peak ${s.peak.toFixed(1)} t.`
       : `All ${s.total} got across safely. Peak ${s.peak.toFixed(1)} t.`;
-    $('driveInfo').textContent = text;
+    const overDesign = (s.crashed || s.failed || s.yielded) && s.peak > 20 * duty;
+    const advice = !overDesign ? '' : s.peak > 140 ? ' That is beyond even the heavy duty setting.'
+      : ` This bridge is built for about ${20 * duty} t. For more, raise “Bridge built to carry”, then evolve again or press Fix it in Build your own.`;
+    $('driveInfo').textContent = text + advice;
     $('tip').textContent = text;
   });
 }
@@ -546,6 +552,8 @@ function hints() {
   if (cond.rain > 0 && !ch.deck.length) messages.push('The crane arm has no deck, so rain has no effect.');
   if (mode === 'evolve' && evolved && evolvedFor !== condName()) messages.push(`This design was evolved for ${evolvedFor} and is now being tested under ${condName()}. Press Restart to evolve for these conditions.`);
   $('warn').textContent = messages.join(' ');
+  const eventful = cond.wind || cond.rain || cond.depth || cond.pga;
+  $('effect').textContent = eventful && state?.res.stable ? eventEffect(analyseCalm(state.design, ch), state.res) : '';
   let tip = '';
   if (mode === 'build') {
     if (tool === 'erase') tip = 'Tap a beam or a joint to remove it.';

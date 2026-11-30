@@ -74,3 +74,15 @@ footer{text-align:center;color:var(--mute);font-size:12.5px;padding:8px 16px 28p
 .shapeBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 10px}.shapeBar>span{font-weight:600;font-size:13px}.shapeBar .chips{margin:0}.shapeBar .slider{margin:0 0 0 auto;width:170px}.shapeBar [hidden]{display:none}
 @media(max-width:700px){.shapeBar .slider{margin-left:0;width:100%}}
 #buildBar{gap:6px}#buildBar button{padding-left:11px;padding-right:11px}#buildBar+.drive+.yellow,.drive{white-space:nowrap}
+.effect{margin:8px 2px 0;font-size:13.5px;font-weight:600;color:var(--navy)}.effect:empty{display:none}
+@media(min-width:701px) and (max-height:760px){
+  header{padding-top:8px;padding-bottom:0}header p{display:none}.logo{width:30px;height:30px;border-radius:9px;box-shadow:inset 0 -6px 0 var(--yellow)}h1{font-size:21px}
+  main{padding-top:8px;gap:8px}.challenges{gap:8px}.challenges button{padding:5px 12px;border-radius:12px;gap:10px}.challenges small{display:none}.challenges svg{width:34px;height:24px}.challenges b{font-size:15px}
+  .stats{gap:8px;grid-template-columns:1.4fr repeat(4,minmax(0,1fr))}.tile{min-height:0;padding:5px 10px;border-radius:12px}.tile small{font-size:10px;letter-spacing:.04em}.tile strong{font-size:19px}.tile span{display:none}.verdict span{display:block;font-size:11.5px;line-height:1.3}.meter{margin-top:3px}
+  .card{padding:8px}.bar{margin-bottom:6px;gap:6px}.bar button{padding:4px 10px;font-size:13.5px}.bar label{font-size:13px}.bar select,.bar input[type=number]{padding:3px 6px}.group{gap:6px}.shapeBar{margin-bottom:6px}.shapeBar .chips button{padding:3px 9px}
+  #view{height:clamp(260px,calc(100vh - 290px),640px)}
+  #buildBar,#evolveBar{display:contents}.shapeBar{gap:6px}.shapeBar>span{display:none}.shapeBar .slider{width:110px;margin:0;font-size:12px;line-height:1.1}
+}
+@media(min-width:981px) and (max-width:1100px) and (max-height:760px){main{grid-template-columns:minmax(0,1fr) 260px}}
+@media(min-width:981px) and (max-height:760px){#view{height:clamp(260px,calc(100vh - 280px),640px)}}
+@media(min-width:701px) and (max-width:1100px) and (max-height:760px){main{grid-template-columns:minmax(0,1fr) 250px;grid-template-areas:"ch ch" "stats stats" "stage side" "chart side" "limits side"}.stats{grid-template-columns:1.4fr repeat(4,minmax(0,1fr))}}

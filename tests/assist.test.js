@@ -35,3 +35,11 @@ test('fix copes with a heavy duty bridge', () => {
   const out = fix(SHAPES.bridge[0].make(ch, 3.5), ch, CALM);
   assert.ok(out.design.members.length > 0);
 });
+
+test('the event effect says when a disaster adds nothing and when it does', async () => {
+  const { eventEffect } = await import('../src/ui/effect.js');
+  const calm = { stable: true, maxUtil: 0.29, members: [{ util: 0.29 }, { util: 0.1 }] };
+  assert.match(eventEffect(calm, calm), /no beam works noticeably harder/);
+  assert.match(eventEffect(calm, { stable: true, maxUtil: 0.9, members: [{ util: 0.9 }, { util: 0.1 }] }), /1 beam works harder.*29% to 90%/);
+  assert.match(eventEffect(calm, { stable: true, maxUtil: 0.29, members: [{ util: 0.29 }, { util: 0.2 }] }), /stays at 29%/);
+});

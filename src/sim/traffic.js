@@ -81,6 +81,8 @@ export function createTraffic(design, ch, cond, plan) {
     peak = Math.max(peak, onBridge);
   }
 
+  // lowest a tilted vehicle's middle may go without an end passing through the ground
+  const floor = v => ch.groundY + Math.max(0.6, v.length / 2 * Math.abs(Math.sin(v.angle)));
   function step() {
     time += FRAME;
     // after a collapse, vehicles not yet on the bridge brake and stay on the road
@@ -90,8 +92,8 @@ export function createTraffic(design, ch, cond, plan) {
         if (!v.landed) {
           v.vy -= G * FRAME;
           v.y += v.vy * FRAME;
-          v.angle += (v.spin ?? 0.9) * FRAME;
-          if (v.y <= ch.groundY + 0.6) { v.y = ch.groundY + 0.6; v.landed = true; }
+          v.angle = Math.max(-1, Math.min(1, v.angle + (v.spin ?? 0.9) * FRAME));
+          if (v.y <= floor(v)) { v.y = floor(v); v.landed = true; }
         }
         continue;
       }
@@ -111,6 +113,7 @@ export function createTraffic(design, ch, cond, plan) {
       const back = at(v.x - v.length + 0.5), nose = at(v.x - 0.5);
       v.y = (back.y + nose.y) / 2;
       v.angle = Math.atan2(nose.y - back.y, v.length - 1);
+      v.y = Math.max(v.y, floor(v) - 0.6);
       // a vehicle drops only when the deck under it tears; on a sagging deck it stays and keeps loading it
       const under = v.axles.map(([d]) => v.x - d).filter(x => x > x0 && x < x1).map(deckY);
       if (under.some(p => states[deckBar[p.k]] === SNAPPED)) { v.falling = true; v.spin = v.angle < 0 ? -0.9 : 0.9; crashed = true; }

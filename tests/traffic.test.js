@@ -69,3 +69,13 @@ test('a collapsed bridge does not spring back', () => {
   const lowest = Math.min(...ch.deck.map(i => s.positions[2 * i + 1]));
   assert.ok(lowest < -0.8, `deck recovered to ${lowest}`);
 });
+
+test('no vehicle passes through the ground', () => {
+  const ch = CHALLENGES.bridge;
+  const traffic = createTraffic(starterDesign('bridge', ch), ch, CALM, TRAFFIC_PRESETS.overload);
+  let s;
+  do {
+    s = traffic.step();
+    for (const v of s.vehicles) assert.ok(v.y - v.length / 2 * Math.abs(Math.sin(v.angle)) > ch.groundY - 0.35, `${v.type} ${v.y}`);
+  } while (!s.finished);
+});
