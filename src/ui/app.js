@@ -813,6 +813,12 @@ function timelapse() {
   }, () => refresh());
 }
 
+// the canvases are painted by hand, so redraw them when the colours change
+addEventListener('themechange', () => {
+  if (!anim) paint();
+  drawChart($('chart'), history);
+});
+
 new ResizeObserver(() => {
   renderer.resize();
   if (mine && !anim) paint();

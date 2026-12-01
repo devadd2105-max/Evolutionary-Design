@@ -10,6 +10,7 @@ Breed bridges, towers and crane arms with a genetic algorithm, then test them ag
 - Genetic algorithm with crossover, mutation, member splitting, pruning and resizing, run in a Web Worker. A stalled run starts a new family and keeps the champion
 - Build your own (draw, drag, erase, undo) and compare with evolution
 - Your own designs are saved in your browser
+- Dark mode: follows your device, or choose with the button at the top
 - Sliders for every condition, plus presets inspired by real incidents
 - No libraries and no build step
 

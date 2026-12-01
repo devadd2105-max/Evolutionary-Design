@@ -111,3 +111,31 @@ footer{text-align:center;color:var(--mute);font-size:12.5px;padding:8px 16px 28p
   .seg{padding:2px}.bar label{font-size:12.5px}.bar select,.bar input[type=number]{padding:3px 2px;font-size:13px}.seed input{width:58px}
 }
 @media(pointer:coarse){.kbdHint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+/* header buttons and dark mode */
+.headActions{display:flex;gap:8px}.headActions button{white-space:nowrap}
+#themeBtn[aria-pressed=true]{border-color:#5b7cff}
+@media(max-width:420px){.headActions{flex-direction:column;gap:4px}.headActions button{padding:3px 8px;font-size:12px}}
+:root[data-theme=dark]{color-scheme:dark;--ink:#e7ebf8;--mute:#a3adcb;--line:#2b3558;--bg:#0b1020;--card:#141b31;--raise:#1c2542}
+[data-theme=dark] .card,[data-theme=dark] .tile,[data-theme=dark] button,[data-theme=dark] input[type=number],[data-theme=dark] select{background:var(--card);border-color:var(--line)}
+[data-theme=dark] .card{box-shadow:none}
+[data-theme=dark] button,[data-theme=dark] select,[data-theme=dark] input[type=number]{background:var(--raise)}
+[data-theme=dark] button:hover:not(:disabled){border-color:#7c96ff}
+[data-theme=dark] .ghost{background:transparent}
+[data-theme=dark] .seg,[data-theme=dark] .drivePanel{background:var(--bg)}
+[data-theme=dark] .seg button{background:transparent}
+[data-theme=dark] .seg button[aria-pressed=true],[data-theme=dark] .chips button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+[data-theme=dark] .challenges button[aria-pressed=true],[data-theme=dark] .primary,[data-theme=dark] .tile.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+[data-theme=dark] .primary:hover:not(:disabled){background:#3b5ced;border-color:#7c96ff}
+[data-theme=dark] .drive{background:#2a356b;border-color:#3d4b8f;color:#fff}
+[data-theme=dark] .drive[aria-expanded=true]{background:var(--blue);border-color:var(--blue)}
+[data-theme=dark] .yellow,[data-theme=dark] .yellowTile{background:var(--yellow);border-color:var(--yellow);color:#0f172a}
+[data-theme=dark] .verdict.pass{background:#0f7a4d;border-color:#0f7a4d}[data-theme=dark] .verdict.fail{background:#c0263d;border-color:#c0263d}
+[data-theme=dark] .challenges svg{stroke:#8fa6ff}[data-theme=dark] .challenges button[aria-pressed=true] svg{stroke:var(--yellow)}
+[data-theme=dark] input[type=range]{accent-color:#7c96ff}
+[data-theme=dark] #view{background:#0d1328}
+[data-theme=dark] .hint a,[data-theme=dark] .loadError a{color:#9db1ff}
+[data-theme=dark] .effect{color:#c9d4ff}[data-theme=dark] .warn{color:#ffc46b}
+[data-theme=dark] .legend .t{background:#5b7cff}
+[data-theme=dark] .tip{background:#2a356bf2}
+[data-theme=dark] .help div,[data-theme=dark] .skip{background:#1f2a55}
+[data-theme=dark] .loadError{background:var(--card)}

@@ -8,12 +8,16 @@
 <meta name="description" content="Breed bridges, towers and cranes, then hit them with wind, floods and earthquakes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232346d8'/%3E%3Cpath d='M5 23h22L21 11H11zM11 11l5 12 5-12' fill='none' stroke='%23ffd23f' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="src/ui/style.css">
+<script src="src/theme.js"></script>
 </head>
 <body>
 <a class="skip" href="#view">Skip to the structure</a>
 <header>
   <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>Evolve</h1><p>Breed structures. Then try to break them.</p></div></div>
-  <button id="helpBtn" class="ghost" aria-expanded="false">How it works</button>
+  <div class="headActions">
+    <button id="themeBtn" class="ghost" aria-pressed="false" hidden>🌙 Dark mode</button>
+    <button id="helpBtn" class="ghost" aria-expanded="false">How it works</button>
+  </div>
 </header>
 <div id="help" class="help" hidden>
   <div><b>1. Pick</b><span>a challenge and an incident, or set your own conditions.</span></div>

@@ -12,6 +12,8 @@ function fit(canvas) {
   return { g, w, h };
 }
 
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+
 export function createRenderer(canvas) {
   // World (metres) to CSS pixels.
   function view(ch) {
@@ -30,34 +32,38 @@ export function createRenderer(canvas) {
     const { g, w: W, h: H } = fit(canvas);
     const v = view(ch);
     const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+    // night scene for dark mode: pick the second colour
+    const dark = isDark();
+    const tone = (day, night) => (dark ? night : day);
+    const ink = tone('#0d1b4c', '#c9d4ff');
 
     const sky = g.createLinearGradient(0, 0, 0, H);
     const storm = Math.min(1, cond.wind / 320 + cond.rain / 1500);
-    sky.addColorStop(0, `hsl(222 ${90 - 55 * storm}% ${94 - 20 * storm}%)`);
-    sky.addColorStop(1, '#fbfcff');
+    sky.addColorStop(0, tone(`hsl(222 ${90 - 55 * storm}% ${94 - 20 * storm}%)`, `hsl(228 ${48 - 30 * storm}% ${9 + 7 * storm}%)`));
+    sky.addColorStop(1, tone('#fbfcff', '#18213f'));
     g.fillStyle = sky;
     g.fillRect(0, 0, W, H);
 
-    g.strokeStyle = '#2346d812'; g.lineWidth = 1;
+    g.strokeStyle = tone('#2346d812', '#8fa6ff14'); g.lineWidth = 1;
     for (let x = Math.ceil(v.x(0) / 2) * 2; v.X(x) < W; x += 2) line(v.X(x), 0, v.X(x), H);
     for (let y = Math.ceil(v.y(H) / 2) * 2; v.Y(y) > 0; y += 2) line(0, v.Y(y), W, v.Y(y));
 
     if (build) {
       const b = ch.bounds;
-      g.setLineDash([3, 5]); g.strokeStyle = '#2346d877';
+      g.setLineDash([3, 5]); g.strokeStyle = tone('#2346d877', '#8fa6ff88');
       g.strokeRect(v.X(b.x0), v.Y(b.y1), (b.x1 - b.x0) * v.k, (b.y1 - b.y0) * v.k);
       g.setLineDash([]);
-      g.fillStyle = '#2346d833';
+      g.fillStyle = tone('#2346d833', '#8fa6ff44');
       for (let x = Math.ceil(b.x0); x <= b.x1; x++) for (let y = Math.ceil(b.y0); y <= b.y1; y++) g.fillRect(v.X(x) - 1, v.Y(y) - 1, 2, 2);
     }
 
     const floorY = v.Y(ch.groundY);
-    // sun and clouds fade out as the weather worsens
+    // sun (a moon at night) and clouds fade out as the weather worsens
     g.globalAlpha = 1 - storm * 0.85;
-    g.fillStyle = '#ffd23f';
+    g.fillStyle = tone('#ffd23f', '#e8ecff');
     g.beginPath(); g.arc(W - 62, 62, 22, 0, 7); g.fill();
     g.globalAlpha = 1;
-    g.fillStyle = storm > 0.3 ? '#8e99b8aa' : '#ffffffcc';
+    g.fillStyle = storm > 0.3 ? tone('#8e99b8aa', '#3b466baa') : tone('#ffffffcc', '#8fa6ff22');
     for (let i = 0; i < 4; i++) {
       const x = ((i * 0.29 * W + t * (6 + cond.wind / 6)) % (W + 160)) - 80, y = 38 + (i % 3) * 30;
       g.beginPath();
@@ -65,28 +71,28 @@ export function createRenderer(canvas) {
       g.fill();
     }
     // distant city skyline
-    g.fillStyle = '#2346d814';
+    g.fillStyle = tone('#2346d814', '#8fa6ff1c');
     for (let i = 0, x = 0; x < W; i++) {
       const bw = 22 + (i * 37) % 30, bh = 20 + (i * 53) % 70;
       g.fillRect(x + ground * 0.3, floorY - bh, bw - 4, bh);
       x += bw;
     }
     const earth = g.createLinearGradient(0, floorY, 0, H);
-    earth.addColorStop(0, '#c9b48c'); earth.addColorStop(1, '#8f7a58');
+    earth.addColorStop(0, tone('#c9b48c', '#5a4c38')); earth.addColorStop(1, tone('#8f7a58', '#33291d'));
     g.fillStyle = earth;
     g.fillRect(0, floorY, W, H);
-    g.fillStyle = '#5f8f55';
+    g.fillStyle = tone('#5f8f55', '#3d6b3f');
     g.fillRect(0, floorY - 2, W, 5);
     if (key === 'crane') {
       const wall = v.X(0) + ground;
-      g.fillStyle = '#6d7690'; g.fillRect(0, 0, wall, floorY);
+      g.fillStyle = tone('#6d7690', '#3d4663'); g.fillRect(0, 0, wall, floorY);
       g.strokeStyle = '#ffffff22'; g.lineWidth = 1;
       for (let y = 18; y < floorY; y += 22) line(0, y, wall, y);
     }
     if (key === 'bridge') {
       for (const x of [ch.fixed[0].x, ch.fixed.at(-1).x]) {
         const px = v.X(x) + ground, top = v.Y(0) + 15;
-        g.fillStyle = '#8d96ae'; g.fillRect(px - 12, top, 24, floorY - top);
+        g.fillStyle = tone('#8d96ae', '#4d5878'); g.fillRect(px - 12, top, 24, floorY - top);
         g.fillStyle = '#6d7690'; g.fillRect(px - 17, top, 34, 7);
       }
     }
@@ -100,7 +106,7 @@ export function createRenderer(canvas) {
       }
     }
     if (cond.wind > 0) {
-      g.strokeStyle = '#47558a55'; g.lineWidth = 1.5;
+      g.strokeStyle = tone('#47558a55', '#a9b8ee55'); g.lineWidth = 1.5;
       for (let i = 0; i < Math.ceil(cond.wind / 22); i++) {
         const y = (i * 97.7) % Math.max(1, v.Y(ch.groundY) - 20) + 10;
         const x = (i * 211.3 + t * cond.wind * 2.5) % (W + 80) - 60;
@@ -121,7 +127,7 @@ export function createRenderer(canvas) {
         const over = !member && info && info.util > 1;
         const [ax, ay] = P(m.a), [bx, by] = P(m.b);
         const width = Math.max(2.5, 1.8 + DIAMETERS[m.size] * v.k * 0.55);
-        const colour = status ? '#f59e0b' : !info ? '#4b5675' : over ? '#f59e0b'
+        const colour = status ? '#f59e0b' : !info ? tone('#4b5675', '#8d98bd') : over ? '#f59e0b'
           : info.force >= 0 ? `hsl(227 72% ${70 - 30 * Math.min(1, info.util)}%)` : `hsl(350 76% ${72 - 28 * Math.min(1, info.util)}%)`;
         // dark edge, body, then a highlight so each beam reads as a tube
         const tube = path => {
@@ -148,7 +154,7 @@ export function createRenderer(canvas) {
       design.nodes.forEach((n, i) => {
         const [x, y] = P(i);
         if (n.support) {
-          g.fillStyle = '#0d1b4c';
+          g.fillStyle = ink;
           g.beginPath(); g.moveTo(x, y); g.lineTo(x - 11, y + 16); g.lineTo(x + 11, y + 16); g.fill();
         }
         g.beginPath(); g.arc(x, y, build ? 6 : 4, 0, 7);
@@ -171,7 +177,7 @@ export function createRenderer(canvas) {
     // the beam about to be drawn, snapped to where it will land
     if (ghost) {
       const x1 = v.X(ghost.from.x), y1 = v.Y(ghost.from.y), x2 = v.X(ghost.to.x), y2 = v.Y(ghost.to.y);
-      g.setLineDash([6, 6]); g.strokeStyle = '#2346d8'; g.lineWidth = 2.5;
+      g.setLineDash([6, 6]); g.strokeStyle = tone('#2346d8', '#8fa6ff'); g.lineWidth = 2.5;
       line(x1, y1, x2, y2);
       g.setLineDash([]);
       for (const [x, y] of [[x1, y1], [x2, y2]]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fillStyle = '#ffd23f'; g.fill(); g.stroke(); }
@@ -192,7 +198,7 @@ export function createRenderer(canvas) {
 
     if (road) {
       const y = v.Y(0), left = v.X(ch.fixed[0].x), right = v.X(ch.fixed.at(-1).x);
-      g.fillStyle = '#3d4663';
+      g.fillStyle = tone('#3d4663', '#6a7598');
       g.fillRect(0, y - 1, left, 7);
       g.fillRect(right, y - 1, W - right, 7);
     }
@@ -231,7 +237,7 @@ export function createRenderer(canvas) {
       g.stroke();
     }
     particles?.draw(g);
-    g.fillStyle = '#34406b'; g.font = '600 12px system-ui';
+    g.fillStyle = tone('#34406b', '#c9d4ff'); g.font = '600 12px system-ui';
     const labels = [cond.wind && `Wind ${cond.wind} km/h →`, cond.depth && `Water ${cond.depth} m`, cond.rain && `Rain ${cond.rain} mm`, cond.pga && `Shaking ${cond.pga} g`].filter(Boolean);
     labels.forEach((s, i) => g.fillText(s, 12, 20 + i * 16));
     if (disp && scale > 1.5) { g.textAlign = 'right'; g.fillText(`Movement drawn ×${Math.round(scale)}`, W - 12, 20); g.textAlign = 'left'; }
@@ -284,7 +290,7 @@ function drawVehicle(g, v, car) {
     };
     const [a, b] = car.axles.map(([back]) => -back);
     line([[b, 0.4], [(a + b) / 2, 0.75], [a, 0.4]]);
-    g.strokeStyle = '#0d1b4c'; g.lineWidth = Math.max(1.5, 0.16 * k);
+    g.strokeStyle = isDark() ? '#c9d4ff' : '#0d1b4c'; g.lineWidth = Math.max(1.5, 0.16 * k);
     line([[(a + b) / 2, 0.8], [(a + b) / 2 + 0.15, 1.45], [a - 0.1, 1.05]]);
     g.beginPath(); g.arc(((a + b) / 2 + 0.28) * k, -1.7 * k - 3, 0.24 * k, 0, 7);
     g.fillStyle = bike ? '#2346d8' : '#ffd23f'; g.fill();
@@ -296,9 +302,10 @@ export function drawChart(canvas, history) {
   const { g, w, h } = fit(canvas);
   g.clearRect(0, 0, w, h);
   g.font = '600 12px system-ui';
+  const text = isDark() ? '#a3adcb' : '#5b6477';
   const vals = history.filter(m => m !== null);
   if (!vals.length) {
-    g.fillStyle = '#5b6477'; g.textAlign = 'center';
+    g.fillStyle = text; g.textAlign = 'center';
     g.fillText(history.length ? 'No design has passed yet.' : 'Start evolving to see the weight fall.', w / 2, h / 2);
     g.textAlign = 'left';
     return;
@@ -306,7 +313,7 @@ export function drawChart(canvas, history) {
   const max = Math.max(...vals), left = 56, top = 10, bottom = h - 20;
   const X = i => left + i / Math.max(1, history.length - 1) * (w - left - 8);
   const Y = m => bottom - m / max * (bottom - top);
-  g.fillStyle = '#5b6477'; g.strokeStyle = '#e3e8f4'; g.lineWidth = 1;
+  g.fillStyle = text; g.strokeStyle = isDark() ? '#2b3558' : '#e3e8f4'; g.lineWidth = 1;
   for (const f of [0, 0.5, 1]) {
     g.beginPath(); g.moveTo(left, Y(max * f)); g.lineTo(w - 8, Y(max * f)); g.stroke();
     g.textAlign = 'right'; g.fillText(`${Math.round(max * f).toLocaleString()}`, left - 8, Y(max * f) + 4);
@@ -316,7 +323,7 @@ export function drawChart(canvas, history) {
   g.textAlign = 'right'; g.fillText(`generation ${history.length.toLocaleString()}`, w - 8, h - 4); g.textAlign = 'left';
   // draw at most one point per pixel so very long runs stay fast
   const stride = Math.max(1, Math.floor(history.length / w));
-  g.strokeStyle = '#2346d8'; g.lineWidth = 2.5; g.beginPath();
+  g.strokeStyle = isDark() ? '#7c96ff' : '#2346d8'; g.lineWidth = 2.5; g.beginPath();
   let pen = false;
   for (let i = 0; i < history.length; i += stride) {
     if (history[i] === null) { pen = false; continue; }
