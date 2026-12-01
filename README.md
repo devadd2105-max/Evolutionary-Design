@@ -17,6 +17,8 @@ Breed bridges, towers and crane arms with a genetic algorithm, then test them ag
 
 Pick a ready-made shape (and a height for bridges), or drag across the canvas to draw beams. Joints that need more support are ringed in red. **Fix it** adds missing braces and thickens weak beams, and **Undo** brings your version back.
 
+You can also build with the keyboard: Tab to the picture, move with the arrow keys (Shift for bigger steps), press Enter to start and finish a beam (or to pick up and drop a joint with the Move tool), Delete to remove, Escape to cancel.
+
 ## Drive mode (bridge)
 Send cyclists, motorbikes, cars and trucks across any stable bridge. Set the numbers, truck weight, speed, spacing and lanes, and watch the moving load deflect, damage or collapse it. Bridges can be evolved to carry 20, 40, 80 or 140 t.
 

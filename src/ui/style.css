@@ -21,7 +21,8 @@ main{max-width:1400px;margin:auto;padding:14px 20px;display:grid;gap:14px;grid-t
 button{border:1px solid var(--line);background:#fff;color:inherit;border-radius:10px;padding:8px 14px;cursor:pointer;font:inherit;font-weight:600;transition:transform .08s,background .15s}
 button:hover:not(:disabled){border-color:var(--blue)}button:active:not(:disabled){transform:scale(.97)}
 button:disabled{opacity:.4;cursor:default}:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
-.primary{background:var(--blue);border-color:var(--blue);color:#fff}.yellow{background:var(--yellow);border-color:var(--yellow);margin-left:auto}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff}.yellow{background:var(--yellow);border-color:var(--yellow)}
+.actions{display:flex;gap:8px;margin-left:auto}.actions button{white-space:nowrap}
 .ghost{background:transparent}
 .bar,.group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bar{margin-bottom:10px}
 .seg{display:inline-flex;background:var(--bg);border-radius:12px;padding:3px}
@@ -56,11 +57,11 @@ input[type=range]{width:100%;accent-color:var(--blue)}
 #chart{display:block;width:100%;height:170px}
 summary{cursor:pointer;font-weight:700}
 #dutyBox select{width:100%}#dutyBox .hint{min-height:0;margin:6px 0 16px}
-.drive{background:var(--navy);border-color:var(--navy);color:#fff;margin-left:auto}.drive[aria-expanded=true]{background:var(--blue);border-color:var(--blue)}.drive+.yellow{margin-left:0}
+.drive{background:var(--navy);border-color:var(--navy);color:#fff}.drive[aria-expanded=true]{background:var(--blue);border-color:var(--blue)}
 .drivePanel{background:var(--bg);border-radius:14px;padding:12px;margin-bottom:10px}
 .driveGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 16px;margin-top:10px}
 .driveFoot{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.driveFoot p{margin:0;font-size:13.5px;font-weight:600;flex:1;min-width:200px}
-@media(max-width:700px){.driveGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.drive{margin-left:0}}
+@media(max-width:700px){.driveGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 footer{text-align:center;color:var(--mute);font-size:12.5px;padding:8px 16px 28px}
 @media(max-width:980px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"ch" "stage" "stats" "side" "chart" "limits"}
   .stats{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}}
@@ -68,12 +69,12 @@ footer{text-align:center;color:var(--mute);font-size:12.5px;padding:8px 16px 28p
   header{padding:12px 12px 4px}header p{font-size:13px}.help{padding:0 12px}main{padding:10px 12px;gap:10px}.card{padding:10px}
   .challenges{gap:8px}.challenges button{flex-direction:column;gap:4px;text-align:center;padding:9px 4px}.challenges small{display:none}
   .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.tile strong{font-size:23px}.verdict{grid-column:1/-1;min-height:0}
-  #view{height:auto;aspect-ratio:1/1}.yellow{margin-left:0}.legend span{display:none}
+  #view{height:auto;aspect-ratio:1/1}.actions{margin-left:0}.legend span{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .shapeBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 10px}.shapeBar>span{font-weight:600;font-size:13px}.shapeBar .chips{margin:0}.shapeBar .slider{margin:0 0 0 auto;width:170px}.shapeBar [hidden]{display:none}
 @media(max-width:700px){.shapeBar .slider{margin-left:0;width:100%}}
-#buildBar{gap:6px}#buildBar button{padding-left:11px;padding-right:11px}#buildBar+.drive+.yellow,.drive{white-space:nowrap}
+#buildBar{gap:6px}#buildBar button{padding-left:11px;padding-right:11px}.drive{white-space:nowrap}
 .effect{margin:8px 2px 0;font-size:13.5px;font-weight:600;color:var(--navy)}.effect:empty{display:none}
 @media(min-width:701px) and (max-height:760px){
   header{padding-top:8px;padding-bottom:0}header p{display:none}.logo{width:30px;height:30px;border-radius:9px;box-shadow:inset 0 -6px 0 var(--yellow)}h1{font-size:21px}
@@ -86,3 +87,27 @@ footer{text-align:center;color:var(--mute);font-size:12.5px;padding:8px 16px 28p
 @media(min-width:981px) and (max-width:1100px) and (max-height:760px){main{grid-template-columns:minmax(0,1fr) 260px}}
 @media(min-width:981px) and (max-height:760px){#view{height:clamp(260px,calc(100vh - 280px),640px)}}
 @media(min-width:701px) and (max-width:1100px) and (max-height:760px){main{grid-template-columns:minmax(0,1fr) 250px;grid-template-areas:"ch ch" "stats stats" "stage side" "chart side" "limits side"}.stats{grid-template-columns:1.4fr repeat(4,minmax(0,1fr))}}
+.primary:hover:not(:disabled){background:#1b36ab;border-color:#1b36ab}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-60px;background:var(--navy);color:#fff;padding:8px 12px;border-radius:8px;z-index:5}.skip:focus{top:8px}
+.kbdHint{margin:6px 2px 0;font-size:12.5px;color:var(--mute)}
+.loadError{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);width:min(420px,calc(100% - 32px));margin:0;background:#fff;border:2px solid #c0263d;border-radius:14px;padding:16px;text-align:center;font-weight:600;z-index:10}
+/* short screens, such as a phone on its side or a zoomed window: keep the structure on the first screen */
+@media(max-height:520px){
+  header{padding:4px 12px 0}header p{display:none}.logo{width:24px;height:24px;border-radius:7px;box-shadow:inset 0 -5px 0 var(--yellow)}h1{font-size:18px}header button{padding:3px 10px;font-size:13px}
+  main{padding:6px 12px;gap:8px}.challenges{gap:6px}.challenges button{flex-direction:row;justify-content:center;gap:8px;padding:3px 6px;border-radius:10px}.challenges svg{width:28px;height:20px}.challenges b{font-size:13.5px}.challenges small{display:none}
+  .stage.card{padding:6px}.bar{margin-bottom:4px;gap:4px}.bar button{padding:3px 8px;font-size:12.5px}.bar label{font-size:12px}.bar select,.bar input[type=number]{padding:1px 4px}.group{gap:4px}.seg{padding:1px}.seed input{width:60px}
+  #evolveBar,#buildBar{display:contents}.shapeBar{margin-bottom:4px;gap:4px}.shapeBar>span{display:none}.shapeBar .chips button{padding:1px 8px;font-size:12px}.shapeBar .slider{width:110px;margin:0;font-size:11px;line-height:1.1}
+  #view{height:clamp(200px,calc(100vh - 40px),520px);aspect-ratio:auto}
+  .stage{grid-area:stage}.stats{grid-area:stats}
+  main{grid-template-columns:minmax(0,1fr);grid-template-areas:"ch" "stage" "stats" "side" "chart" "limits"}
+}
+@media(max-width:600px) and (min-height:521px) and (max-height:700px){
+  header p{display:none}.challenges svg{display:none}.challenges button{padding:6px 4px}.bar{gap:6px}.bar button{padding:5px 9px}#view{aspect-ratio:auto;height:max(260px,46vh)}
+}
+/* keep the whole toolbar on one row on mid-width screens */
+@media(min-width:981px) and (max-width:1500px){
+  .bar,.bar .group,#buildBar,.actions{gap:4px}.bar button{padding:5px 8px;font-size:13px}#buildBar button{padding-left:7px;padding-right:7px}
+  .seg{padding:2px}.bar label{font-size:12.5px}.bar select,.bar input[type=number]{padding:3px 2px;font-size:13px}.seed input{width:58px}
+}
+@media(pointer:coarse){.kbdHint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}

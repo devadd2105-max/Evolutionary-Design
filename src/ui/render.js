@@ -26,7 +26,7 @@ export function createRenderer(canvas) {
       x: px => (px - ox) / k + x0, y: py => (H - oy - py) / k + y0 };
   }
 
-  function draw({ ch, key, cond, design, res, build, picked, ghost, loose = [], disp, scale, t = 0, ground = 0, ramp = 1, member, particles, vehicles, road }) {
+  function draw({ ch, key, cond, design, res, build, picked, ghost, loose = [], disp, scale, t = 0, ground = 0, ramp = 1, member, particles, vehicles, road, cursor }) {
     const { g, w: W, h: H } = fit(canvas);
     const v = view(ch);
     const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
@@ -180,6 +180,14 @@ export function createRenderer(canvas) {
       g.fillStyle = '#0d1b4c'; g.beginPath(); g.roundRect(x2 - 25, y2 - 34, 50, 18, 6); g.fill();
       g.fillStyle = '#fff'; g.fillText(`${long.toFixed(1)} m`, x2, y2 - 21);
       g.textAlign = 'left';
+    }
+
+    // where the keyboard is pointing
+    if (cursor) {
+      const x = v.X(cursor.x), y = v.Y(cursor.y);
+      g.strokeStyle = '#f59e0b'; g.lineWidth = 3;
+      g.beginPath(); g.arc(x, y, 12, 0, 7); g.stroke();
+      line(x - 19, y, x - 8, y); line(x + 8, y, x + 19, y); line(x, y - 19, x, y - 8); line(x, y + 8, x, y + 19);
     }
 
     if (road) {

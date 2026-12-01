@@ -30,10 +30,15 @@ const current = () => (mode === 'evolve' ? evolved : mine);
 const condName = () => (preset === null ? 'your own conditions' : preset === 0 ? 'a calm day' : `the ${PRESETS[preset].name} preset`);
 
 // ---------- evolution worker ----------
-let worker;
+let worker, workerFailed = '', painting = 0;
 function makeWorker() {
   worker = new Worker(new URL('../workers/evolve.js', import.meta.url), { type: 'module' });
-  worker.onerror = e => { setRunning(false); $('warn').textContent = 'Evolution could not run in this browser. Try an up-to-date Chrome, Edge, Safari or Firefox. ' + (e.message || ''); };
+  worker.onerror = () => {
+    workerFailed = 'Evolution could not run. Check your connection and reload the page, or try an up-to-date Chrome, Edge, Safari or Firefox.';
+    run = 0;
+    setRunning(false);
+    hints();
+  };
   worker.onmessage = ({ data }) => {
     if (data.run !== run) return;
     evolved = data.design;
@@ -47,9 +52,14 @@ function makeWorker() {
       if (snapshots.length > 160) snapshots = snapshots.filter((_, i) => i % 2 === 0 || i > 150);
     }
     $('lapse').disabled = $('copy').disabled = false;
-    drawChart($('chart'), history);
-    showGeneration();
-    if (mode === 'evolve' && !anim) refresh();
+    // generations can arrive faster than the screen redraws, so draw at most once per frame
+    painting ||= requestAnimationFrame(() => {
+      painting = 0;
+      drawChart($('chart'), history);
+      describeChart();
+      showGeneration();
+      if (mode === 'evolve' && !anim) refresh();
+    });
   };
 }
 makeWorker();
@@ -73,13 +83,21 @@ function resetEvolution() {
   $('lapse').disabled = $('copy').disabled = true;
   setRunning(false);
   drawChart($('chart'), history);
+  describeChart();
+}
+function describeChart() {
+  const best = history.filter(m => m !== null).at(-1);
+  $('chart').setAttribute('aria-label', best === undefined ? 'Chart of steel mass by generation. No passing design yet.'
+    : `Chart of steel mass by generation. Lightest passing design is ${Math.round(best).toLocaleString()} kg at generation ${generation.toLocaleString()}.`);
 }
 $('start').onclick = () => {
   stopAnim();
+  // a worker that failed to load is dead, so try again with a new one
+  if (workerFailed) { workerFailed = ''; worker.terminate(); makeWorker(); }
   resetEvolution();
   run = Date.now();
   evolvedFor = condName();
-  const seed = Math.max(1, Math.floor(Number($('seed').value)) || 1);
+  const seed = Math.min(4294967295, Math.max(1, Math.floor(Number($('seed').value)) || 1));
   $('seed').value = seed;
   worker.postMessage({ type: 'start', run, challenge: key, duty, cond: { ...cond }, seed });
   setRunning(true);
@@ -166,7 +184,7 @@ function selectChallenge(k) {
   key = k; ch = withDuty(CHALLENGES[k], duty);
   $('dutyBox').hidden = $('driveBtn').hidden = k !== 'bridge';
   if (k !== 'bridge') showDrive(false);
-  mine = loadDesign(k, ch) ?? blank(); undoStack = []; picked = null; $('undo').disabled = true;
+  mine = loadDesign(k, ch) ?? blank(); undoStack = []; picked = null; resetKeys(); $('undo').disabled = true;
   syncShapes();
   resetEvolution();
   syncControls();
@@ -270,18 +288,28 @@ $('go').onclick = drive;
 function setMode(m) {
   stopAnim();
   if (m === 'build') pause();
-  mode = m; picked = null; pointer = null;
+  mode = m; picked = null; pointer = null; resetKeys();
   $('modeEvolve').setAttribute('aria-pressed', m === 'evolve');
   $('modeBuild').setAttribute('aria-pressed', m === 'build');
   $('evolveBar').hidden = m !== 'evolve';
   $('buildBar').hidden = $('shapeBar').hidden = m !== 'build';
   canvas.classList.toggle('build', m === 'build');
+  if (m === 'build') {
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'application');
+    canvas.setAttribute('aria-describedby', 'kbdHelp');
+  } else {
+    canvas.removeAttribute('tabindex');
+    canvas.setAttribute('role', 'img');
+    canvas.removeAttribute('aria-describedby');
+  }
+  $('kbdHint').hidden = m !== 'build';
   refresh();
 }
 $('modeEvolve').onclick = () => setMode('evolve');
 $('modeBuild').onclick = () => setMode('build');
 function setTool(t) {
-  tool = t; picked = null;
+  tool = t; picked = null; kfrom = null; held = null;
   $('toolDraw').setAttribute('aria-pressed', t === 'draw');
   $('toolMove').setAttribute('aria-pressed', t === 'move');
   $('toolErase').setAttribute('aria-pressed', t === 'erase');
@@ -300,12 +328,12 @@ function remember(snapshot = clone(mine)) {
 function undo() {
   if (!undoStack.length) return;
   stopAnim();
-  mine = undoStack.pop(); picked = null; shaped = null;
+  mine = undoStack.pop(); picked = null; shaped = null; kfrom = null; held = null;
   $('undo').disabled = !undoStack.length;
   refresh();
 }
 $('undo').onclick = undo;
-$('clear').onclick = () => { stopAnim(); remember(); mine = blank(); picked = null; refresh(); };
+$('clear').onclick = () => { stopAnim(); remember(); mine = blank(); picked = null; kfrom = null; held = null; refresh(); };
 $('fix').onclick = () => {
   stopAnim();
   picked = null;
@@ -315,11 +343,19 @@ $('fix').onclick = () => {
   if (changed) { remember(); mine = out.design; }
   refresh();
   flash(!out.passes ? 'Braced and thickened, but it still fails here. Try another shape or height.'
-    : changed ? 'Fixed: braces added and weak beams thickened. Undo brings yours back.' : 'Nothing to fix: it already passes.');
+    : changed ? 'Fixed: braces added and weak beams thickened. Undo brings yours back.' + lighterShape(out.design) : 'Nothing to fix: it already passes.');
 };
 
 // ---------- ready-made shapes ----------
 const heightNow = () => Number($('height').value);
+// Fix it only braces the joints it is given, which can be wasteful. Say so when a ready-made shape is far lighter.
+function lighterShape(design) {
+  const shape = SHAPES[key][0];
+  const other = fix(shape.make(ch, heightNow()), ch, cond);
+  if (!other?.passes) return '';
+  const ours = evaluate(design).res.mass, theirs = evaluate(other.design).res.mass;
+  return ours > 1.4 * theirs ? ` It is heavy, though: the ${shape.name} shape needs about ${kg(theirs)}, this one ${kg(ours)}.` : '';
+}
 function useShape(shape) {
   const made = shape.make(ch, heightNow());
   mine = fix(made, ch, cond)?.design ?? made;
@@ -351,10 +387,14 @@ $('copy').onclick = () => {
 $('lapse').onclick = timelapse;
 addEventListener('keydown', e => {
   if (e.target.matches('input,select,button,summary,a')) return;
+  if (e.target === canvas && mode === 'build' && buildKey(e)) { e.preventDefault(); return; }
   if (e.code === 'Space' && !$('replay').disabled) { e.preventDefault(); replay(); return; }
   if (mode !== 'build') return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
-  else if (e.key === 'Escape') { picked = null; refresh(); }
+  else if (e.key === 'Escape') {
+    if (held) { Object.assign(mine, held.before); held = null; }
+    picked = null; kfrom = null; refresh();
+  }
 });
 
 // ---------- drawing your own ----------
@@ -398,13 +438,15 @@ function connect(a, b) {
 }
 function erase(p) {
   const j = nearJoint(p);
+  eraseItem(j, j >= ch.fixed.length ? -1 : nearBeam(p));
+}
+function eraseItem(j, i) {
   if (j >= ch.fixed.length) {
     remember();
     mine.members = mine.members.filter(m => m.a !== j && m.b !== j)
       .map(m => ({ ...m, a: m.a > j ? m.a - 1 : m.a, b: m.b > j ? m.b - 1 : m.b }));
     mine.nodes.splice(j, 1);
   } else {
-    const i = nearBeam(p);
     if (i < 0) return;
     const m = mine.members[i];
     if (ch.required.some(([a, b]) => same(m, a, b))) { flash('That beam is the deck, so it has to stay.'); return; }
@@ -422,7 +464,9 @@ function target(p) {
 }
 // Dragging draws a whole beam, adding joints at either end as needed.
 function drawBeam(from, to) {
-  const a = target(from), b = target(to);
+  join(target(from), target(to));
+}
+function join(a, b) {
   picked = null;
   if (!a || !b) { refresh(); flash('Stay inside the dotted build area.'); return; }
   if (a.x === b.x && a.y === b.y) { refresh(); return; }
@@ -438,6 +482,91 @@ function ghostBeam() {
   const to = from && target(pointer);
   return to ? { from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y } } : null;
 }
+// ---------- building from the keyboard ----------
+// A cursor moves on the same half-metre grid the pointer snaps to.
+let kcursor = null, kfrom = null, held = null;
+function resetKeys() { kcursor = null; kfrom = null; held = null; }
+const jointAt = ({ x, y }) => mine.nodes.findIndex(n => n.x === x && n.y === y);
+const inBounds = ({ x, y }) => x >= ch.bounds.x0 && x <= ch.bounds.x1 && y >= ch.bounds.y0 && y <= ch.bounds.y1;
+function startCursor() {
+  const b = ch.bounds;
+  return { x: Math.round((b.x0 + b.x1)) / 2, y: Math.max(b.y0, Math.min(b.y1, Math.round(b.y0 + b.y1) / 2)) };
+}
+function say(text) {
+  $('tip').textContent = text;
+  $('announce').textContent = text;
+}
+function where() {
+  const j = jointAt(kcursor);
+  return `${kcursor.x} m across, ${kcursor.y} m up${j < 0 ? '' : j < ch.fixed.length ? ', on a fixed joint' : ', on a joint'}`;
+}
+function buildKey(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  const step = e.shiftKey ? 2 : 0.5;
+  const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+  if (!move && !['Enter', 'Delete', 'Backspace'].includes(e.key)) return false;
+  stopAnim();
+  kcursor ??= startCursor();
+  if (move) {
+    // fixed joints can sit just outside the build area, so let the cursor reach them too
+    const xs = ch.fixed.map(n => n.x).concat(ch.bounds.x0, ch.bounds.x1), ys = ch.fixed.map(n => n.y).concat(ch.bounds.y0, ch.bounds.y1);
+    const next = { x: Math.max(Math.min(...xs), Math.min(Math.max(...xs), kcursor.x + move[0])), y: Math.max(Math.min(...ys), Math.min(Math.max(...ys), kcursor.y + move[1])) };
+    if (held) {
+      const taken = jointAt(next);
+      if (!inBounds(next) || (taken >= 0 && taken !== held.joint)) { say('The joint cannot go there.'); return true; }
+      Object.assign(mine.nodes[held.joint], next);
+    }
+    kcursor = next;
+    refresh();
+    say(where());
+    return true;
+  }
+  const j = jointAt(kcursor);
+  if (e.key !== 'Enter' || tool === 'erase') {
+    let beam = -1;
+    if (j < 0) {
+      const v = renderer.view(ch);
+      beam = nearBeam({ px: v.X(kcursor.x), py: v.Y(kcursor.y) });
+    }
+    const before = mine.members.length + mine.nodes.length;
+    eraseItem(j, beam);
+    refresh();
+    say(before === mine.members.length + mine.nodes.length ? `Nothing to remove at ${where()}.` : `Removed. ${where()}`);
+  } else if (tool === 'move') {
+    if (held) {
+      if (JSON.stringify(held.before) !== JSON.stringify(mine)) remember(held.before);
+      held = null;
+      refresh();
+      say(`Joint dropped at ${where()}`);
+    } else if (j >= ch.fixed.length) {
+      held = { joint: j, before: clone(mine) };
+      say('Joint picked up. Use the arrows, then press Enter to drop it.');
+    } else say(j < 0 ? 'No joint here to move.' : 'Fixed joints cannot move.');
+  } else if (j < 0 && !inBounds(kcursor)) say('Stay inside the dotted build area.');
+  else if (!kfrom) {
+    kfrom = { ...kcursor };
+    refresh();
+    say(`Beam starts at ${where()}. Move, then press Enter to finish.`);
+  } else {
+    const from = { j: jointAt(kfrom), ...kfrom }, to = { j, ...kcursor }, count = mine.members.length;
+    kfrom = null;
+    join(from, to);
+    say(mine.members.length > count ? `Beam added. ${where()}` : `No new beam. ${$('tip').textContent}`);
+  }
+  return true;
+}
+canvas.addEventListener('focus', () => {
+  if (mode !== 'build' || !canvas.matches(':focus-visible')) return;
+  kcursor ??= startCursor();
+  paint();
+  say(`Build area. Arrows move, Enter places, Delete removes. ${where()}`);
+});
+canvas.addEventListener('blur', () => {
+  if (held) { remember(held.before); held = null; }
+  kfrom = null;
+  if (!anim) paint();
+});
+
 function tap(p) {
   if (tool === 'move') return;
   if (tool === 'erase') { erase(p); picked = null; refresh(); return; }
@@ -465,6 +594,7 @@ function tap(p) {
 canvas.addEventListener('pointerdown', e => {
   if (mode !== 'build' || e.button > 0) return;
   stopAnim();
+  resetKeys();
   const p = at(e), j = nearJoint(p);
   drag = { start: p, joint: tool === 'move' && j >= ch.fixed.length ? j : -1, moved: false, before: clone(mine) };
   canvas.setPointerCapture(e.pointerId);
@@ -547,7 +677,7 @@ function stats() {
   $('versus').textContent = versus;
 }
 function hints() {
-  const messages = [];
+  const messages = workerFailed ? [workerFailed] : [];
   if (cond.depth > 0 && ch.groundY + cond.depth <= ch.bounds.y0) messages.push('The water stays below this structure, so it has no effect here.');
   if (cond.rain > 0 && !ch.deck.length) messages.push('The crane arm has no deck, so rain has no effect.');
   if (mode === 'evolve' && evolved && evolvedFor !== condName()) messages.push(`This design was evolved for ${evolvedFor} and is now being tested under ${condName()}. Press Restart to evolve for these conditions.`);
@@ -560,16 +690,18 @@ function hints() {
     else if (tool === 'move') tip = 'Drag a joint to move it.';
     else if (picked !== null) tip = 'Tap another joint or empty space to add a beam. Tap the same joint to stop.';
     else tip = 'Drag to draw a beam. Triangles hold their shape.';
-  } else if (!evolved) tip = run ? 'Breeding the first generation…' : 'Press “Start evolving”.';
+  } else if (workerFailed) tip = 'Evolution is unavailable. Reload the page to try again.';
+  else if (!evolved) tip = run ? 'Breeding the first generation…' : 'Press “Start evolving”.';
   $('tip').textContent = tip;
 }
 function paint(disp = null, scale = 0, t = 0, extra = {}) {
-  const ghost = ghostBeam();
+  const cursor = mode === 'build' && document.activeElement === canvas ? kcursor : null;
+  const ghost = cursor && kfrom ? { from: kfrom, to: cursor } : ghostBeam();
   const loose = mode === 'build' ? looseJoints(mine, ch) : [];
   // an unstable or hand-drawn design is shown as drawn, including loose joints
   const analysed = state?.res.stable && (mode === 'evolve' || mine.nodes.length === state.design.nodes.length);
   renderer.draw({ ch, key, cond, t, disp, scale, ghost, loose: disp ? [] : loose, picked: mode === 'build' ? picked : null, build: mode === 'build',
-    design: analysed ? state.design : current(), res: analysed ? state.res : null, particles, ...extra });
+    design: analysed ? state.design : current(), res: analysed ? state.res : null, particles, cursor, ...extra });
 }
 function refresh() {
   if (mode === 'build' && !drag) saveDesign(key, mine);
@@ -577,7 +709,20 @@ function refresh() {
   stats();
   hints();
   $('replay').disabled = !state?.res.stable;
+  describe();
   if (!anim) paint();
+}
+// Keep a text description of the picture and announce the verdict only when it changes.
+let spoken = '';
+function describe() {
+  const design = current(), res = state?.res;
+  const over = res?.stable ? res.members.filter(m => m.util > 1).length : 0;
+  const text = design ? `Structure view: ${ch.name}, ${design.nodes.length} joints, ${design.members.length} beams${res?.stable ? `, ${over} over the limit` : ', not stable'}.` : `Structure view: ${ch.name}, no design yet.`;
+  if (canvas.getAttribute('aria-label') !== text) canvas.setAttribute('aria-label', text);
+  const verdict = res ? `Verdict: ${$('verdict').textContent}` : '';
+  // while the keyboard is building, its own messages take priority
+  if (verdict !== spoken && document.activeElement !== canvas) $('verdictLive').textContent = verdict;
+  spoken = verdict;
 }
 
 // ---------- animations ----------

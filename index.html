@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Evolve: evolutionary structure design</title>
 <meta name="description" content="Breed bridges, towers and cranes, then hit them with wind, floods and earthquakes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232346d8'/%3E%3Cpath d='M5 23h22L21 11H11zM11 11l5 12 5-12' fill='none' stroke='%23ffd23f' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="src/ui/style.css">
 </head>
 <body>
+<a class="skip" href="#view">Skip to the structure</a>
 <header>
   <div class="brand"><span class="logo" aria-hidden="true"></span><div><h1>Evolve</h1><p>Breed structures. Then try to break them.</p></div></div>
   <button id="helpBtn" class="ghost" aria-expanded="false">How it works</button>
@@ -33,7 +35,7 @@
         <button id="pause" disabled>Pause</button>
         <button id="lapse" disabled title="Replay how the design improved">⏪ Time-lapse</button>
         <button id="copy" disabled title="Edit this design yourself">Edit a copy</button>
-        <label class="seed" title="The same seed and conditions give the same run">Seed <input id="seed" type="number" value="1" min="1" step="1"></label>
+        <label class="seed" title="The same seed and conditions give the same run">Seed <input id="seed" type="number" value="1" min="1" max="4294967295" step="1"></label>
       </div>
       <div id="buildBar" class="group" hidden>
         <div class="seg" role="group" aria-label="Tool">
@@ -46,8 +48,10 @@
         <button id="fix" title="Add missing braces and thicken weak beams">✨ Fix it</button>
         <button id="clear">Clear</button>
       </div>
-      <button id="driveBtn" class="drive" aria-expanded="false">🚚 Drive</button>
-      <button id="replay" class="yellow">▶ Test it</button>
+      <div class="actions">
+        <button id="driveBtn" class="drive" aria-expanded="false">🚚 Drive</button>
+        <button id="replay" class="yellow">▶ Test it</button>
+      </div>
     </div>
     <div id="shapeBar" class="shapeBar" hidden>
       <span>Start from a shape</span>
@@ -68,11 +72,14 @@
       <div id="tip" class="tip"></div>
     </div>
     <p class="legend"><i class="t"></i>Tension<i class="c"></i>Compression<i class="o"></i>Over the limit or failed<span>Deeper colour = working harder</span></p>
+    <p id="kbdHint" class="kbdHint" hidden><span id="kbdHelp">Keyboard: focus the picture, move with the arrows (Shift for bigger steps), Enter to start and finish a beam, Delete to remove, Escape to cancel.</span></p>
+    <p id="announce" class="sr" role="status"></p>
+    <p id="verdictLive" class="sr" role="status"></p>
     <p id="effect" class="effect" role="status"></p>
     <p id="warn" class="warn" role="status"></p>
   </section>
 
-  <div class="stats" aria-live="polite">
+  <div class="stats">
     <div class="tile verdict" id="tVerdict"><small>Verdict</small><strong id="verdict">–</strong><span id="why"></span></div>
     <div class="tile blue"><small>Steel used</small><strong id="mass">–</strong><span id="versus"></span></div>
     <div class="tile"><small>Hardest-worked beam</small><strong id="stress">–</strong><span id="mode"></span><div class="meter"><i id="stressBar"></i></div></div>
@@ -114,6 +121,8 @@
 </main>
 <footer>Built by Balamurugan Devadarshan · own truss solver and genetic algorithm, no libraries</footer>
 <noscript>This app needs JavaScript.</noscript>
+<p id="loadError" class="loadError" role="alert" hidden>Part of this app did not load. <a href="">Reload the page</a> to try again.</p>
+<script src="src/boot.js"></script>
 <script type="module" src="src/ui/app.js"></script>
 </body>
 </html>
